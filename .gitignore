@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+
+# Model weights, media & profiler artifacts
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+*.bin
+*.mp4
+*.webm
+*.nsys-rep
+*.sqlite
+*.json.gz
+results/
+outputs/
+checkpoints/
+.env

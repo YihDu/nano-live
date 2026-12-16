@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nano-live"
+version = "0.1.0"
+description = "A minimal (~2k LOC) real-time streaming video generation inference engine built from scratch in PyTorch and Triton."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = [
+    "torch>=2.5",
+    "triton>=3.0",
+    "safetensors>=0.4",
+    "transformers>=4.45",
+    "huggingface_hub>=0.25",
+]
+
+[project.optional-dependencies]
+flash = ["flash-attn>=2.7"]
+bench = ["imageio[ffmpeg]>=2.34", "numpy>=1.26"]
+
+[tool.setuptools.packages.find]
+include = ["nanolive*"]
