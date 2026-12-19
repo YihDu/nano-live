@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import unittest
 
 import torch
 
 from nanolive import (
     CausalWanDiT,
+    ControlEvent,
     EngineConfig,
     RoPEPolicy,
     StreamConfig,
@@ -149,14 +151,45 @@ class TestCUDATier2(unittest.TestCase):
         if torch.cuda.device_count() >= 2:
             vae_1 = StreamingCausalVAEDecoder(vae_cfg).to(device="cuda:1", dtype=torch.bfloat16).eval()
             vae_1.load_state_dict(vae_0.state_dict())
-            disagg_p = DisaggregatedVAEPipeline(vae_1, "cuda:1", use_shm=False)
-            st_dis = VAEStreamState.create(vae_1.num_cache_slots)
-            try:
-                outs_dis = [disagg_p.collect(disagg_p.submit(z, st_dis)).cpu() for z in chunks]
-            finally:
-                disagg_p.close()
-            for a, b in zip(outs_sync, outs_dis):
-                self.assertLess((a.float() - b.float()).abs().max().item(), 1e-2)
+            for use_shm in (False, True):
+                before_shm = set(Path("/dev/shm").glob("nanolive_*")) if Path("/dev/shm").exists() else set()
+                disagg_p = DisaggregatedVAEPipeline(vae_1, "cuda:1", use_shm=use_shm)
+                st_dis = VAEStreamState.create(vae_1.num_cache_slots)
+                try:
+                    outs_dis = [disagg_p.collect(disagg_p.submit(z, st_dis)).cpu() for z in chunks]
+                finally:
+                    disagg_p.close()
+                for a, b in zip(outs_sync, outs_dis):
+                    self.assertLess((a.float() - b.float()).abs().max().item(), 1e-2)
+                if Path("/dev/shm").exists():
+                    after_shm = set(Path("/dev/shm").glob("nanolive_*"))
+                    self.assertEqual(after_shm - before_shm, set(), f"Leaked SHM segments (use_shm={use_shm})")
+
+    def test_fp8_cuda_graph_and_mid_stream_kv_recache_cuda(self) -> None:
+        torch.manual_seed(4)
+        wan_cfg, vae_cfg, scfg = self._tiny_configs()
+        ctx_a = torch.randn(1, wan_cfg.text_len, wan_cfg.text_dim, device="cuda:0", dtype=torch.bfloat16)
+        ctx_b = torch.randn(1, wan_cfg.text_len, wan_cfg.text_dim, device="cuda:0", dtype=torch.bfloat16)
+        ecfg = EngineConfig(
+            wan=wan_cfg, vae=vae_cfg, device="cuda:0", dtype="bf16",
+            quant="fp8", use_cuda_graph=True,
+        )
+        with StreamEngine(ecfg) as engine:
+            session = engine.create_session(scfg, context_embeds=ctx_a, seed=11)
+            out0 = engine.step_session(session)
+            self.assertTrue(torch.isfinite(out0.frames).all())
+            sink_before = session.state_pool.self_attn.layers[0].kv_buf[:, :, : scfg.sink_frames * scfg.tokens_per_latent_frame(wan_cfg, vae_cfg)].clone()
+
+            evt = session.push_control(ControlEvent(context_embeds=ctx_b))
+            out1 = engine.step_session(session)
+            self.assertEqual(out1.control_event_id, evt.event_id)
+            self.assertTrue(torch.isfinite(out1.frames).all())
+            # Sink tokens stay immutable across live kv_recache under FP8 + CUDA Graphs.
+            sink_after = session.state_pool.self_attn.layers[0].kv_buf[:, :, : scfg.sink_frames * scfg.tokens_per_latent_frame(wan_cfg, vae_cfg)]
+            self.assertTrue(torch.equal(sink_before, sink_after))
+            runner = engine._get_runner(scfg.latent_spatial_hw(vae_cfg))
+            self.assertIsInstance(runner, CUDAGraphRunner)
+            self.assertGreater(runner.replay_count, 0)
 
 
 if __name__ == "__main__":

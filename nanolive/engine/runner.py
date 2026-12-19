@@ -111,7 +111,7 @@ class CUDAGraphRunner(ExecutionRunner):
         super().__init__(dit, latent_hw, device)
         self.strict_sync_check = strict_sync_check
         self.clone_output = clone_output
-        self._pool = torch.cuda.graph_pool_handle() if self.device.type == "cuda" else None
+        self._session_pools: dict[str, tuple[int, int]] = {}
         self._capture_stream = torch.cuda.Stream(device=self.device) if self.device.type == "cuda" else None
         self._variants: dict[tuple[object, ...], _CapturedVariant] = {}
         self._watched_sessions: set[str] = set()
@@ -119,6 +119,7 @@ class CUDAGraphRunner(ExecutionRunner):
 
     def _evict_session(self, session_id: str) -> None:
         self._watched_sessions.discard(session_id)
+        self._session_pools.pop(session_id, None)
         for k in [key for key in self._variants if key[1] == session_id]:
             self._variants.pop(k, None)
 
@@ -171,8 +172,12 @@ class CUDAGraphRunner(ExecutionRunner):
                 torch.cuda.set_sync_debug_mode(prev_debug)
             self._capture_stream.synchronize()
 
+            pool = self._session_pools.get(session.session_id)
+            if pool is None:
+                pool = torch.cuda.graph_pool_handle()
+                self._session_pools[session.session_id] = pool
             graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph, pool=self._pool, stream=self._capture_stream):
+            with torch.cuda.graph(graph, pool=pool, stream=self._capture_stream):
                 out_buf = self.dit(
                     x=x_buf, t=t_buf, context=session.context_embeds, meta=meta,
                     state_pool=session.state_pool, rope_policy=session.config.rope_policy,

@@ -313,7 +313,9 @@ def main(argv: list[str] | None = None) -> int:
         ("m1_fp8", EngineConfig(wan=wan_cfg, vae=vae_cfg, device=device, dtype=dtype, quant="fp8", use_cuda_graph=True, model_path=args.model_path, vae_path=args.vae_path)),
         ("m1_dual_stream", EngineConfig(wan=wan_cfg, vae=vae_cfg, device=device, dtype=dtype, use_cuda_graph=True, vae_pipeline="dual_stream", pin_d2h=True, model_path=args.model_path, vae_path=args.vae_path)),
         ("m1_disagg_vae", EngineConfig(wan=wan_cfg, vae=vae_cfg, device=device, vae_device=vae_dev_2gpu, dtype=dtype, use_cuda_graph=True, vae_pipeline="disaggregated", model_path=args.model_path, vae_path=args.vae_path)),
+        ("m1_fp8_disagg", EngineConfig(wan=wan_cfg, vae=vae_cfg, device=device, vae_device=vae_dev_2gpu, dtype=dtype, quant="fp8", use_cuda_graph=True, vae_pipeline="disaggregated", model_path=args.model_path, vae_path=args.vae_path)),
         ("m1_tiny_vae", EngineConfig(wan=wan_cfg, vae=vae_cfg, device=device, dtype=dtype, use_cuda_graph=True, vae_backend="tiny", vae_pipeline="dual_stream", pin_d2h=True, model_path=args.model_path, vae_path=args.tiny_vae_path)),
+        ("m1_fp8_tiny_vae", EngineConfig(wan=wan_cfg, vae=vae_cfg, device=device, dtype=dtype, quant="fp8", use_cuda_graph=True, vae_backend="tiny", vae_pipeline="dual_stream", pin_d2h=True, model_path=args.model_path, vae_path=args.tiny_vae_path)),
         ("m2_rolling_fifo", EngineConfig(wan=wan_cfg, vae=vae_cfg, device=device, dtype=dtype, scheduler="rolling_fifo", use_cuda_graph=True, vae_pipeline="dual_stream", pin_d2h=True, model_path=args.model_path, vae_path=args.vae_path)),
     ]
     selected = None if args.rungs == "all" else set(args.rungs.split(","))
@@ -323,10 +325,10 @@ def main(argv: list[str] | None = None) -> int:
     for name, ecfg in ladder:
         if selected is not None and name not in selected:
             continue
-        if name == "m1_tiny_vae" and not args.dry_run_cpu and args.vae_path is not None and args.tiny_vae_path is None:
+        if name in ("m1_tiny_vae", "m1_fp8_tiny_vae") and not args.dry_run_cpu and args.vae_path is not None and args.tiny_vae_path is None:
             if selected is not None:
-                raise SystemExit("m1_tiny_vae requires --tiny-vae-path when benchmarking real checkpoints.")
-            print("[bench] skipping m1_tiny_vae (pass --tiny-vae-path to benchmark TAEHV)", file=sys.stderr)
+                raise SystemExit(f"{name} requires --tiny-vae-path when benchmarking real checkpoints.")
+            print(f"[bench] skipping {name} (pass --tiny-vae-path to benchmark TAEHV)", file=sys.stderr)
             continue
         row, rgb = _run_rung(
             name, ecfg, scfg, warmup=args.warmup, iters=args.iters, seed=args.seed,

@@ -22,7 +22,7 @@ from nanolive.engine.pipeline import (
 from nanolive.engine.runner import CUDAGraphRunner, ExecutionRunner
 from nanolive.engine.scheduler import BaseScheduler, BlockCausalScheduler, RollingFIFOScheduler
 from nanolive.engine.session import BufferedChunk, StreamSession
-from nanolive.layers.linear import apply_fp8_quantization
+from nanolive.layers.linear import apply_fp8_quantization, apply_tensor_parallel
 from nanolive.models.loader import load_causal_wan_dit, load_streaming_vae, load_tiny_vae
 from nanolive.models.stream_vae import StreamingCausalVAEDecoder, VAEStreamState
 from nanolive.models.tiny_vae import TinyStreamingVAEDecoder
@@ -40,29 +40,25 @@ class StreamEngine:
     """Top-level facade wiring CausalWanDiT, StreamingCausalVAE, Scheduler, and Sessions."""
 
     def __init__(
-        self,
-        config: EngineConfig,
-        dit: CausalWanDiT | None = None,
-        vae: nn.Module | None = None,
+        self, config: EngineConfig, dit: CausalWanDiT | None = None, vae: nn.Module | None = None,
         prompt_encoder: Callable[[str], torch.Tensor] | None = None,
+        tp_rank: int = 0, tp_size: int = 1, tp_group: object = None,
     ) -> None:
-        self.config = config
-        self.device = torch.device(config.device)
-        self.vae_device = torch.device(config.resolved_vae_device())
-        self.dtype = _resolve_dtype(config.dtype)
-        self.prompt_encoder = prompt_encoder
+        self.config, self.device = config, torch.device(config.device)
+        self.vae_device, self.dtype = torch.device(config.resolved_vae_device()), _resolve_dtype(config.dtype)
+        self.prompt_encoder, self.tp_rank, self.tp_size = prompt_encoder, tp_rank, tp_size
 
         if dit is not None:
             self.dit = dit.to(device=self.device, dtype=self.dtype).eval()
             self.dit.ensure_fp32_sensitive_params()
         elif config.model_path is not None:
-            self.dit = load_causal_wan_dit(
-                config.wan, config.model_path, device=self.device, dtype=self.dtype
-            )
+            self.dit = load_causal_wan_dit(config.wan, config.model_path, device=self.device, dtype=self.dtype)
         else:
             self.dit = CausalWanDiT(config.wan).to(device=self.device, dtype=self.dtype).eval()
             self.dit.ensure_fp32_sensitive_params()
 
+        if tp_size > 1:
+            apply_tensor_parallel(self.dit, tp_rank=tp_rank, tp_size=tp_size, tp_group=tp_group)
         if config.quant == "fp8":
             apply_fp8_quantization(self.dit)
         elif config.quant != "none":
@@ -173,13 +169,14 @@ class StreamEngine:
                     f"KV capacity + active ({stream_config.sink_frames + stream_config.window_frames + max_active}) "
                     f"exceeds effective rope_refresh_frame ({eff_refresh})"
                 )
+        local_heads = self.dit.blocks[0].self_attn.num_heads
         kv = StaticRollingKVCache(
             w.num_layers, batch_size, stream_config.sink_frames, stream_config.window_frames,
-            max_active, tok_per_frame, w.num_heads, w.head_dim, self.dtype, self.device,
+            max_active, tok_per_frame, local_heads, w.head_dim, self.dtype, self.device,
             rope_policy=stream_config.rope_policy, rope_refresh_frame=eff_refresh,
         )
         cross = CrossAttnCache(
-            w.num_layers, batch_size, int(ctx.shape[1]), w.num_heads, w.head_dim, self.dtype, self.device
+            w.num_layers, batch_size, int(ctx.shape[1]), local_heads, w.head_dim, self.dtype, self.device
         )
         vae_state = VAEStreamState.create(self.vae.num_cache_slots)
         gen = torch.Generator(device=self.device)
@@ -266,10 +263,13 @@ class StreamEngine:
                 yield self.step_session(session)
             return
 
-        # Emit Chunk 0 without waiting for Chunk 1's DiT so TTFT stays minimal.
-        yield self.step_session(session)
+        # Emit true Chunk 0 synchronously for min TTFT; resumed sessions stay fully overlapped.
+        start_idx = 1
+        if session.chunk_index == 0:
+            yield self.step_session(session)
+            start_idx = 2
         pending = self._submit_chunk(session)
-        for _ in range(2, num_chunks):
+        for _ in range(start_idx, num_chunks):
             if len(session.control_queue) > 0:
                 yield self._finalize_chunk(session, pending)
                 pending = self._submit_chunk(session)

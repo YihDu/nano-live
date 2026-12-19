@@ -158,8 +158,11 @@ class TestPipelinesAndTinyVAE(unittest.TestCase):
             s_disagg = eng_disagg.create_session(scfg, context_embeds=ctx, seed=11)
             outs_sync = list(eng_sync.stream(s_sync, num_chunks=4))
             outs_disagg = list(eng_disagg.stream(s_disagg, num_chunks=4))
+            # Resumed stream() (chunk_index > 0) stays continuously overlapped and matches sync parity.
+            outs_sync_resumed = list(eng_sync.stream(s_sync, num_chunks=3))
+            outs_disagg_resumed = list(eng_disagg.stream(s_disagg, num_chunks=3))
 
-        for a, b in zip(outs_sync, outs_disagg):
+        for a, b in zip(outs_sync + outs_sync_resumed, outs_disagg + outs_disagg_resumed):
             self.assertEqual(a.chunk_index, b.chunk_index)
             self.assertLess((a.frames - b.frames).abs().max().item(), 1e-5)
 

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
+import torch.distributed as dist
 import torch.nn as nn
 import torch.nn.functional as F
 
@@ -23,17 +24,25 @@ except ImportError:  # pragma: no cover
 
 
 class WanRMSNorm(nn.Module):
-    """RMSNorm computing variance in FP32 and preserving input dtype."""
+    """RMSNorm computing variance in FP32 and preserving input dtype (supports TP shards)."""
 
     def __init__(self, dim: int, eps: float = 1e-6) -> None:
         super().__init__()
         self.eps = eps
+        self.full_dim = dim
+        self.tp_size = 1
+        self.tp_group: Any = None
         self.weight = nn.Parameter(torch.ones(dim))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x_f32 = x.float()
-        normed = x_f32 * torch.rsqrt(x_f32.pow(2).mean(dim=-1, keepdim=True) + self.eps)
-        return normed.to(x.dtype) * self.weight.to(x.dtype)
+        if self.tp_size > 1:
+            sq = x_f32.pow(2).sum(dim=-1, keepdim=True)
+            dist.all_reduce(sq, group=self.tp_group)
+            mean_sq = sq / self.full_dim
+        else:
+            mean_sq = x_f32.pow(2).mean(dim=-1, keepdim=True)
+        return (x_f32 * torch.rsqrt(mean_sq + self.eps)).to(x.dtype) * self.weight.to(x.dtype)
 
 
 class WanLayerNorm(nn.LayerNorm):
@@ -135,26 +144,31 @@ class CausalSelfAttention(nn.Module):
 
     def __init__(self, dim: int, num_heads: int, qk_norm: bool = True, eps: float = 1e-6) -> None:
         super().__init__()
-        self.dim = dim
-        self.num_heads = num_heads
-        self.head_dim = dim // num_heads
+        self.dim, self.num_heads, self.head_dim = dim, num_heads, dim // num_heads
+        self.tp_size = 1
+        self.tp_group: Any = None
         self.qkv = PackedQKVLinear(dim, bias=True)
-        self.o = nn.Linear(dim, dim, bias=True)
+        self.o: nn.Module = nn.Linear(dim, dim, bias=True)
         self.norm_q: nn.Module = WanRMSNorm(dim, eps=eps) if qk_norm else nn.Identity()
         self.norm_k: nn.Module = WanRMSNorm(dim, eps=eps) if qk_norm else nn.Identity()
 
     def forward(
-        self,
-        x: torch.Tensor,
-        freqs_thw: tuple[torch.Tensor, torch.Tensor, torch.Tensor],
-        meta: StepMeta,
-        kv_layer: RollingKVLayerCache | None = None,
+        self, x: torch.Tensor, freqs_thw: tuple[torch.Tensor, torch.Tensor, torch.Tensor],
+        meta: StepMeta, kv_layer: RollingKVLayerCache | None = None,
         rope_policy: RoPEPolicy = RoPEPolicy.POST_ROPE_REWIND,
     ) -> torch.Tensor:
         b, l_q, _ = x.shape
         q, k, v = self.qkv(x)
-        q = self.norm_q(q).view(b, l_q, self.num_heads, self.head_dim)
-        k = self.norm_k(k).view(b, l_q, self.num_heads, self.head_dim)
+        if self.tp_size > 1 and isinstance(self.norm_q, WanRMSNorm) and isinstance(self.norm_k, WanRMSNorm):
+            qf, kf = q.float(), k.float()
+            sq = torch.stack([qf.pow(2).sum(dim=-1), kf.pow(2).sum(dim=-1)], dim=-1)
+            dist.all_reduce(sq, group=self.tp_group)
+            q = (qf * torch.rsqrt(sq[..., 0:1] / self.norm_q.full_dim + self.norm_q.eps)).to(q.dtype) * self.norm_q.weight.to(q.dtype)
+            k = (kf * torch.rsqrt(sq[..., 1:2] / self.norm_k.full_dim + self.norm_k.eps)).to(k.dtype) * self.norm_k.weight.to(k.dtype)
+        else:
+            q, k = self.norm_q(q), self.norm_k(k)
+        q = q.view(b, l_q, self.num_heads, self.head_dim)
+        k = k.view(b, l_q, self.num_heads, self.head_dim)
         v = v.view(b, l_q, self.num_heads, self.head_dim)
 
         if kv_layer is None:
