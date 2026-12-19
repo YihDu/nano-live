@@ -6,6 +6,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from nanolive.layers.kernels import quantize_fp8_dynamic
+
 
 def _supports_scaled_mm(device: torch.device, in_features: int, out_features: int) -> bool:
     if device.type != "cuda" or not hasattr(torch, "_scaled_mm"):
@@ -99,9 +101,7 @@ class FP8Linear(nn.Module):
         orig_shape = x.shape[:-1]
         if self._use_scaled_mm:
             x_2d = x.reshape(-1, self.in_features).contiguous()
-            fp8_max = float(torch.finfo(torch.float8_e4m3fn).max)
-            x_scale = (x_2d.abs().amax().float() / fp8_max).clamp(min=1e-12).reshape(1)
-            x_fp8 = (x_2d.float() / x_scale).clamp(-fp8_max, fp8_max).to(torch.float8_e4m3fn)
+            x_fp8, x_scale = quantize_fp8_dynamic(x_2d)
             fused_bias = (
                 self.bias
                 if (self.bias is not None and x.dtype in (torch.bfloat16, torch.float16) and self.bias.dtype == x.dtype)

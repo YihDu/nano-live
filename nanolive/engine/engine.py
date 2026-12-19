@@ -257,18 +257,19 @@ class StreamEngine:
         return self._finalize_chunk(session, self._submit_chunk(session, noise=noise))
 
     def stream(self, session: StreamSession, num_chunks: int) -> Iterator[BufferedChunk]:
-        """Yield ``num_chunks`` RGB chunks with 1-chunk DiT||VAE software pipelining."""
+        """Yield ``num_chunks`` RGB chunks: Chunk 0 emits immediately for min TTFT, then 1-chunk overlap."""
         if num_chunks <= 0:
             return
         use_overlap = not isinstance(self.vae_pipeline, SyncVAEPipeline)
-        if not use_overlap:
+        if not use_overlap or num_chunks == 1:
             for _ in range(num_chunks):
                 yield self.step_session(session)
             return
 
+        # Emit Chunk 0 without waiting for Chunk 1's DiT so TTFT stays minimal.
+        yield self.step_session(session)
         pending = self._submit_chunk(session)
-        for _ in range(1, num_chunks):
-            # If an interactive control arrived, flush in-flight chunk first to honor preemption.
+        for _ in range(2, num_chunks):
             if len(session.control_queue) > 0:
                 yield self._finalize_chunk(session, pending)
                 pending = self._submit_chunk(session)

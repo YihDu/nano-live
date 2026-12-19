@@ -19,89 +19,69 @@ if _HAS_TRITON:
 
     @triton.jit
     def _scatter_kv_chunk_kernel(
-        kv_ptr,
-        k_ptr,
-        v_ptr,
-        offset_ptr,
-        stride_kv_pair,
-        stride_kv_b,
-        stride_kv_s,
-        stride_kv_h,
-        stride_k_b,
-        stride_k_s,
-        stride_k_h,
-        stride_v_b,
-        stride_v_s,
-        stride_v_h,
-        num_heads: tl.constexpr,
-        head_dim: tl.constexpr,
-        BLOCK_D: tl.constexpr,
+        kv_ptr, k_ptr, v_ptr, offset_ptr,
+        stride_kv_pair, stride_kv_b, stride_kv_s, stride_kv_h,
+        stride_k_b, stride_k_s, stride_k_h,
+        stride_v_b, stride_v_s, stride_v_h,
+        num_heads: tl.constexpr, head_dim: tl.constexpr, BLOCK_D: tl.constexpr,
     ):
-        pid_t = tl.program_id(0)
-        pid_b = tl.program_id(1)
-        pid_h = tl.program_id(2)
-
-        write_base = tl.load(offset_ptr + pid_b)
-        dst_s = write_base + pid_t
+        pid_t, pid_b, pid_h = tl.program_id(0), tl.program_id(1), tl.program_id(2)
+        dst_s = tl.load(offset_ptr + pid_b) + pid_t
         offs_d = tl.arange(0, BLOCK_D)
         mask_d = offs_d < head_dim
 
-        k_in = tl.load(
-            k_ptr + pid_b * stride_k_b + pid_t * stride_k_s + pid_h * stride_k_h + offs_d,
-            mask=mask_d,
-            other=0.0,
-        )
-        v_in = tl.load(
-            v_ptr + pid_b * stride_v_b + pid_t * stride_v_s + pid_h * stride_v_h + offs_d,
-            mask=mask_d,
-            other=0.0,
-        )
+        k_in = tl.load(k_ptr + pid_b * stride_k_b + pid_t * stride_k_s + pid_h * stride_k_h + offs_d, mask=mask_d, other=0.0)
+        v_in = tl.load(v_ptr + pid_b * stride_v_b + pid_t * stride_v_s + pid_h * stride_v_h + offs_d, mask=mask_d, other=0.0)
 
         dst_base = pid_b * stride_kv_b + dst_s * stride_kv_s + pid_h * stride_kv_h + offs_d
         tl.store(kv_ptr + dst_base, k_in, mask=mask_d)
         tl.store(kv_ptr + stride_kv_pair + dst_base, v_in, mask=mask_d)
 
+    @triton.jit
+    def _amax_scale_kernel(x_ptr, scale_ptr, n_elements, BLOCK: tl.constexpr):
+        offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+        x = tl.load(x_ptr + offs, mask=offs < n_elements, other=0.0).to(tl.float32)
+        tl.atomic_max(scale_ptr, tl.max(tl.abs(x), axis=0) / 448.0)
+
+    @triton.jit
+    def _quant_fp8_kernel(x_ptr, out_ptr, scale_ptr, n_elements, BLOCK: tl.constexpr):
+        offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+        mask = offs < n_elements
+        inv_s = 1.0 / tl.load(scale_ptr)
+        x = tl.load(x_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        tl.store(out_ptr + offs, tl.clamp(x * inv_s, -448.0, 448.0).to(tl.float8e4nv), mask=mask)
+
+
+def quantize_fp8_dynamic(x_2d: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Zero-intermediate 2-kernel Triton BF16/FP16 -> FP8 dynamic quantization."""
+    if x_2d.is_cuda and _HAS_TRITON:
+        x_c = x_2d.contiguous()
+        n = x_c.numel()
+        scale = torch.full((1,), 1e-12, dtype=torch.float32, device=x_c.device)
+        out = torch.empty(x_c.shape, dtype=torch.float8_e4m3fn, device=x_c.device)
+        grid = (triton.cdiv(n, 4096),)
+        _amax_scale_kernel[grid](x_c, scale, n, BLOCK=4096)
+        _quant_fp8_kernel[grid](x_c, out, scale, n, BLOCK=4096)
+        return out, scale
+    scale = (x_2d.abs().amax().float() / 448.0).clamp(min=1e-12).reshape(1)
+    return (x_2d.float() / scale).clamp(-448.0, 448.0).to(torch.float8_e4m3fn), scale
+
 
 def scatter_kv_chunk(
-    kv_buf: torch.Tensor,
-    k_new: torch.Tensor,
-    v_new: torch.Tensor,
-    write_offset: torch.Tensor,
+    kv_buf: torch.Tensor, k_new: torch.Tensor, v_new: torch.Tensor, write_offset: torch.Tensor,
 ) -> None:
-    """Write ``k_new`` and ``v_new`` in-place into static slab ``kv_buf``.
-
-    Args:
-        kv_buf: ``[2, B, total_slots, H, D]`` pre-allocated K/V buffer.
-        k_new: ``[B, L_chunk, H, D]`` incoming keys.
-        v_new: ``[B, L_chunk, H, D]`` incoming values.
-        write_offset: ``[B]`` int32 tensor specifying destination start token index.
-    """
+    """Write ``k_new`` and ``v_new`` in-place into static slab ``kv_buf``."""
     b, l_chunk, h, d = k_new.shape
     if l_chunk == 0:
         return
     if kv_buf.is_cuda and _HAS_TRITON:
-        k_c = k_new.contiguous()
-        v_c = v_new.contiguous()
-        block_d = triton.next_power_of_2(d)
-        grid = (l_chunk, b, h)
-        _scatter_kv_chunk_kernel[grid](
-            kv_buf,
-            k_c,
-            v_c,
-            write_offset,
-            kv_buf.stride(0),
-            kv_buf.stride(1),
-            kv_buf.stride(2),
-            kv_buf.stride(3),
-            k_c.stride(0),
-            k_c.stride(1),
-            k_c.stride(2),
-            v_c.stride(0),
-            v_c.stride(1),
-            v_c.stride(2),
-            num_heads=h,
-            head_dim=d,
-            BLOCK_D=block_d,
+        k_c, v_c = k_new.contiguous(), v_new.contiguous()
+        _scatter_kv_chunk_kernel[(l_chunk, b, h)](
+            kv_buf, k_c, v_c, write_offset,
+            kv_buf.stride(0), kv_buf.stride(1), kv_buf.stride(2), kv_buf.stride(3),
+            k_c.stride(0), k_c.stride(1), k_c.stride(2),
+            v_c.stride(0), v_c.stride(1), v_c.stride(2),
+            num_heads=h, head_dim=d, BLOCK_D=triton.next_power_of_2(d),
         )
         return
 

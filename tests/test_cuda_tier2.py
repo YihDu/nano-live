@@ -24,7 +24,7 @@ from nanolive.engine import (
     SyncVAEPipeline,
 )
 from nanolive.layers.attention import _sdpa_static_attention
-from nanolive.layers.kernels import scatter_kv_chunk
+from nanolive.layers.kernels import quantize_fp8_dynamic, scatter_kv_chunk
 from nanolive.layers.linear import FP8Linear
 from nanolive.models.stream_vae import VAEStreamState
 
@@ -65,6 +65,16 @@ class TestCUDATier2(unittest.TestCase):
 
     def test_fp8_scaled_mm_cuda_bf16_and_fp32(self) -> None:
         torch.manual_seed(1)
+        x_q = torch.randn(64, 256, device="cuda:0", dtype=torch.bfloat16) * 3.5
+        q_tri, s_tri = quantize_fp8_dynamic(x_q)
+        s_ref = (x_q.abs().amax().float() / 448.0).clamp(min=1e-12).reshape(1)
+        q_ref = (x_q.float() / s_ref).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+        self.assertLess((s_tri - s_ref).abs().max().item(), 1e-5)
+        self.assertLess((q_tri.float() - q_ref.float()).abs().max().item(), 1e-3)
+        q_zero, s_zero = quantize_fp8_dynamic(torch.zeros(16, 32, device="cuda:0", dtype=torch.bfloat16))
+        self.assertAlmostEqual(s_zero.item(), 1e-12, places=15)
+        self.assertEqual(q_zero.float().abs().max().item(), 0.0)
+
         lin = torch.nn.Linear(128, 256, bias=True, device="cuda:0", dtype=torch.bfloat16)
         fp8 = FP8Linear.from_linear(lin).to("cuda:0")
         cap = torch.cuda.get_device_capability("cuda:0")

@@ -158,8 +158,8 @@ def _run_rung(
         session = engine.create_session(scfg, context_embeds=ctx_init, seed=seed)
 
         with _nvtx_range(f"{name}/warmup", use_nvtx):
-            for _ in engine.stream(session, num_chunks=warmup):
-                pass
+            for _chunk in engine.stream(session, num_chunks=warmup):
+                del _chunk
         _sync_devices(devices)
 
         vram_start_mib = _total_vram_mib(devices)
@@ -178,6 +178,7 @@ def _run_rung(
         with _nvtx_range(f"{name}/steady", use_nvtx):
             for chunk in engine.stream(session, num_chunks=iters):
                 collected.append(chunk.frames.detach().cpu())
+                del chunk
         _sync_devices(devices)
         wall_s = time.perf_counter() - t_wall_0
 
