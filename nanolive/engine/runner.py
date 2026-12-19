@@ -25,11 +25,11 @@ class ExecutionRunner:
         self.wan_config = dit.config
         self.latent_hw = latent_hw
         self.device = torch.device(device)
-        # Move RoPE tables onto target device eagerly so graph warmup never triggers lazy H2D.
         self.dit._freqs_on(self.device)
         _, p_h, p_w = self.wan_config.patch_size
         self.grid_hw = (latent_hw[0] // p_h, latent_hw[1] // p_w)
         self._meta_cache: dict[tuple[int, int, int], StepMeta] = {}
+        self._t_vec_cache: dict[tuple[tuple[float, ...], int], torch.Tensor] = {}
 
     @property
     def freqs_t(self) -> torch.Tensor:
@@ -42,19 +42,27 @@ class ExecutionRunner:
         meta = self._meta_cache.get(key)
         if meta is None:
             meta = StepMeta.allocate(
-                batch_size=batch_size,
-                active_frames=active_frames,
-                grid_hw=self.grid_hw,
-                device=self.device,
-                num_active_chunks=num_active_chunks,
+                batch_size=batch_size, active_frames=active_frames,
+                grid_hw=self.grid_hw, device=self.device, num_active_chunks=num_active_chunks,
             )
             self._meta_cache[key] = meta
         return meta
 
+    def get_frame_t_vec(self, per_chunk_steps: tuple[float, ...], chunk_frames: int, batch_size: int) -> torch.Tensor:
+        """Return cached device ``[B, len(per_chunk_steps) * chunk_frames]`` tensor (zero H2D per step)."""
+        key = (per_chunk_steps, chunk_frames)
+        base = self._t_vec_cache.get(key)
+        if base is None:
+            vals = [t for t in per_chunk_steps for _ in range(chunk_frames)]
+            base = torch.tensor(vals, dtype=torch.float32, device=self.device).unsqueeze(0)
+            self._t_vec_cache[key] = base
+        return base.expand(batch_size, -1)
+
     @torch.inference_mode()
     def denoise_step(
-        self, x: torch.Tensor, t: torch.Tensor, session: StreamSession, meta: StepMeta
+        self, x: torch.Tensor, t: torch.Tensor, session: StreamSession, meta: StepMeta, *, use_graph: bool = True
     ) -> torch.Tensor:
+        del use_graph
         out = self.dit(
             x=x, t=t, context=session.context_embeds, meta=meta,
             state_pool=session.state_pool, rope_policy=session.config.rope_policy,
@@ -76,10 +84,10 @@ class ExecutionRunner:
 
 @dataclass
 class _CapturedVariant:
-    """Fixed-address buffers and optional CUDA Graph for one (session, shape, variant)."""
-
     x_buf: torch.Tensor
     t_buf: torch.Tensor
+    cam_buf: torch.Tensor | None
+    act_buf: torch.Tensor | None
     out_buf: torch.Tensor | None
     graph: torch.cuda.CUDAGraph | None = None
 
@@ -87,14 +95,8 @@ class _CapturedVariant:
 class CUDAGraphRunner(ExecutionRunner):
     """Dual-variant CUDA Graph runner sharing one ``graph_pool_handle()``.
 
-    Captures ``graph_denoise`` and ``graph_commit(skip_head=True)`` on a dedicated
-    capture stream after warming cuBLAS/cuDNN handles on that same stream, auditing
-    zero host syncs via ``set_sync_debug_mode("error")``. Dead sessions are evicted
-    automatically via ``weakref.finalize`` to prevent VRAM leaks or pointer aliasing.
-
-    Ownership contract: ``denoise_step`` returns a graph-owned static buffer on CUDA;
-    callers that retain multiple outputs across steps must pass ``clone_output=True``
-    or clone the returned tensor immediately.
+    Supports static-shape camera/action buffers so interactive sessions stay
+    graph-accelerated. Dead sessions are evicted via ``weakref.finalize``.
     """
 
     def __init__(
@@ -111,7 +113,7 @@ class CUDAGraphRunner(ExecutionRunner):
         self.clone_output = clone_output
         self._pool = torch.cuda.graph_pool_handle() if self.device.type == "cuda" else None
         self._capture_stream = torch.cuda.Stream(device=self.device) if self.device.type == "cuda" else None
-        self._variants: dict[tuple[str, str, int, int, int], _CapturedVariant] = {}
+        self._variants: dict[tuple[object, ...], _CapturedVariant] = {}
         self._watched_sessions: set[str] = set()
         self.replay_count: int = 0
 
@@ -126,24 +128,25 @@ class CUDAGraphRunner(ExecutionRunner):
             self._watched_sessions.add(sid)
             weakref.finalize(session.state_pool.self_attn, self._evict_session, sid)
 
-    def _can_use_graph(self, session: StreamSession) -> bool:
-        if not session.state_pool.cross_attn.layers[0].is_init:
-            return False
-        return session.active_camera_pose is None and session.active_action is None
-
     def _get_or_capture(
         self, variant: str, x: torch.Tensor, t: torch.Tensor, session: StreamSession, meta: StepMeta
     ) -> _CapturedVariant:
         self._watch_session(session)
-        key = (variant, session.session_id, x.shape[0], x.shape[2], meta.num_active_chunks)
+        cam, act = session.active_camera_pose, session.active_action
+        key = (
+            variant, session.session_id, x.shape[0], x.shape[2], meta.num_active_chunks,
+            tuple(cam.shape) if cam is not None else None,
+            tuple(act.shape) if act is not None else None,
+        )
         entry = self._variants.get(key)
         if entry is not None:
             return entry
 
-        x_buf = x.clone()
-        t_buf = t.clone()
+        x_buf, t_buf = x.clone(), t.clone()
+        cam_buf = cam.clone() if cam is not None else None
+        act_buf = act.clone() if act is not None else None
         if self.device.type != "cuda":
-            entry = _CapturedVariant(x_buf=x_buf, t_buf=t_buf, out_buf=None, graph=None)
+            entry = _CapturedVariant(x_buf, t_buf, cam_buf, act_buf, None, None)
             self._variants[key] = entry
             return entry
 
@@ -153,16 +156,17 @@ class CUDAGraphRunner(ExecutionRunner):
         prev_debug = torch.cuda.get_sync_debug_mode()
         try:
             with torch.cuda.stream(self._capture_stream):
-                # Warm up cuBLAS/cuDNN handles on the capture stream first.
                 _ = self.dit(
                     x=x_buf, t=t_buf, context=session.context_embeds, meta=meta,
                     state_pool=session.state_pool, rope_policy=session.config.rope_policy,
+                    camera_pose=cam_buf, action=act_buf,
                 )
                 if self.strict_sync_check:
                     torch.cuda.set_sync_debug_mode("error")
                 _ = self.dit(
                     x=x_buf, t=t_buf, context=session.context_embeds, meta=meta,
                     state_pool=session.state_pool, rope_policy=session.config.rope_policy,
+                    camera_pose=cam_buf, action=act_buf,
                 )
                 torch.cuda.set_sync_debug_mode(prev_debug)
             self._capture_stream.synchronize()
@@ -172,25 +176,33 @@ class CUDAGraphRunner(ExecutionRunner):
                 out_buf = self.dit(
                     x=x_buf, t=t_buf, context=session.context_embeds, meta=meta,
                     state_pool=session.state_pool, rope_policy=session.config.rope_policy,
+                    camera_pose=cam_buf, action=act_buf,
                 )
             caller_stream.wait_stream(self._capture_stream)
         finally:
             torch.cuda.set_sync_debug_mode(prev_debug)
 
-        entry = _CapturedVariant(x_buf=x_buf, t_buf=t_buf, out_buf=out_buf, graph=graph)
+        entry = _CapturedVariant(x_buf, t_buf, cam_buf, act_buf, out_buf, graph)
         self._variants[key] = entry
         return entry
 
+    def _copy_inputs(self, entry: _CapturedVariant, x: torch.Tensor, t: torch.Tensor, session: StreamSession) -> None:
+        entry.x_buf.copy_(x, non_blocking=True)
+        entry.t_buf.copy_(t, non_blocking=True)
+        if entry.cam_buf is not None and session.active_camera_pose is not None:
+            entry.cam_buf.copy_(session.active_camera_pose, non_blocking=True)
+        if entry.act_buf is not None and session.active_action is not None:
+            entry.act_buf.copy_(session.active_action, non_blocking=True)
+
     @torch.inference_mode()
     def denoise_step(
-        self, x: torch.Tensor, t: torch.Tensor, session: StreamSession, meta: StepMeta
+        self, x: torch.Tensor, t: torch.Tensor, session: StreamSession, meta: StepMeta, *, use_graph: bool = True
     ) -> torch.Tensor:
-        if not self._can_use_graph(session):
+        if not use_graph or not session.state_pool.cross_attn.layers[0].is_init:
             return super().denoise_step(x, t, session, meta)
 
         entry = self._get_or_capture("denoise", x, t, session, meta)
-        entry.x_buf.copy_(x, non_blocking=True)
-        entry.t_buf.copy_(t, non_blocking=True)
+        self._copy_inputs(entry, x, t, session)
         self.replay_count += 1
         if entry.graph is not None:
             entry.graph.replay()
@@ -202,13 +214,12 @@ class CUDAGraphRunner(ExecutionRunner):
     def commit_step(
         self, x_clean: torch.Tensor, t_ctx: torch.Tensor, session: StreamSession, meta: StepMeta
     ) -> None:
-        if not self._can_use_graph(session):
+        if not session.state_pool.cross_attn.layers[0].is_init:
             super().commit_step(x_clean, t_ctx, session, meta)
             return
 
         entry = self._get_or_capture("commit", x_clean, t_ctx, session, meta)
-        entry.x_buf.copy_(x_clean, non_blocking=True)
-        entry.t_buf.copy_(t_ctx, non_blocking=True)
+        self._copy_inputs(entry, x_clean, t_ctx, session)
         self.replay_count += 1
         if entry.graph is not None:
             entry.graph.replay()

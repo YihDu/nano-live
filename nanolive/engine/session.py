@@ -132,12 +132,9 @@ class ControlQueue:
 
     def push(self, event: ControlEvent) -> ControlEvent:
         stamped = ControlEvent(
-            prompt=event.prompt,
-            context_embeds=event.context_embeds,
-            camera_pose=event.camera_pose,
-            action=event.action,
-            event_id=self._next_id,
-            timestamp_s=event.timestamp_s,
+            prompt=event.prompt, context_embeds=event.context_embeds,
+            camera_pose=event.camera_pose, action=event.action,
+            event_id=self._next_id, timestamp_s=event.timestamp_s,
         )
         self._next_id += 1
         self._pending.append(stamped)
@@ -158,26 +155,14 @@ class StreamSession:
     """Owns all mutable per-stream state outside stateless ``nn.Module``s."""
 
     def __init__(
-        self,
-        session_id: str,
-        config: StreamConfig,
-        state_pool: StreamStatePool,
-        vae_state: Any,
-        context_embeds: torch.Tensor,
-        generator: torch.Generator | None = None,
+        self, session_id: str, config: StreamConfig, state_pool: StreamStatePool,
+        vae_state: Any, context_embeds: torch.Tensor, generator: torch.Generator | None = None,
     ) -> None:
-        self.session_id = session_id
-        self.config = config
-        self.state_pool = state_pool
-        self.vae_state = vae_state
-        self.context_embeds = context_embeds
-        self.generator = generator
-
+        self.session_id, self.config = session_id, config
+        self.state_pool, self.vae_state = state_pool, vae_state
+        self.context_embeds, self.generator = context_embeds, generator
         self.control_queue = ControlQueue()
-        self.pacing_buffer = PacingBuffer(
-            target_fps=config.pacing_fps,
-            policy=config.preemption,
-        )
+        self.pacing_buffer = PacingBuffer(target_fps=config.pacing_fps, policy=config.preemption)
         self.telemetry = StreamTelemetry()
 
         self.chunk_index: int = 0

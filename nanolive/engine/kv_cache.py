@@ -33,14 +33,8 @@ class CrossAttnCache:
     """Per-session cross-attention cache across all DiT layers."""
 
     def __init__(
-        self,
-        num_layers: int,
-        batch_size: int,
-        text_len: int,
-        num_heads: int,
-        head_dim: int,
-        dtype: torch.dtype,
-        device: torch.device | str,
+        self, num_layers: int, batch_size: int, text_len: int, num_heads: int,
+        head_dim: int, dtype: torch.dtype, device: torch.device | str,
     ) -> None:
         self.layers = [
             CrossAttnLayerCache(
@@ -74,19 +68,10 @@ class StaticRollingKVCache:
     """
 
     def __init__(
-        self,
-        num_layers: int,
-        batch_size: int,
-        sink_frames: int,
-        window_frames: int,
-        max_active_frames: int,
-        tokens_per_frame: int,
-        num_heads: int,
-        head_dim: int,
-        dtype: torch.dtype,
-        device: torch.device | str,
-        rope_policy: RoPEPolicy = RoPEPolicy.POST_ROPE_REWIND,
-        rope_refresh_frame: int = 900,
+        self, num_layers: int, batch_size: int, sink_frames: int, window_frames: int,
+        max_active_frames: int, tokens_per_frame: int, num_heads: int, head_dim: int,
+        dtype: torch.dtype, device: torch.device | str,
+        rope_policy: RoPEPolicy = RoPEPolicy.POST_ROPE_REWIND, rope_refresh_frame: int = 900,
     ) -> None:
         self.num_layers = num_layers
         self.batch_size = batch_size
@@ -132,11 +117,13 @@ class StaticRollingKVCache:
         return self.valid_hist_tokens // self.tokens_per_frame
 
     def reset(self, preserve_sink: bool = False) -> None:
-        """Reset streaming cursors; optionally preserve permanent sink frames (for kv_recache)."""
-        if preserve_sink and self.valid_hist_tokens >= self.sink_tokens:
-            self.valid_hist_tokens = self.sink_tokens
+        """Reset streaming cursors; optionally preserve permanent (or partial) sink frames."""
+        if preserve_sink and self.valid_hist_tokens > 0:
+            kept = min(self.valid_hist_tokens, self.sink_tokens)
+            self.slab[:, :, :, kept:].zero_()
+            self.valid_hist_tokens = kept
             self.ring_head = 0
-            self.logical_frame = self.sink_frames
+            self.logical_frame = kept // self.tokens_per_frame
         else:
             self.slab.zero_()
             self.slot_rel_frames.zero_()
@@ -183,11 +170,6 @@ class StaticRollingKVCache:
         if chunk_tokens > self.tail_tokens:
             raise ValueError(f"chunk_tokens ({chunk_tokens}) exceeds tail capacity ({self.tail_tokens})")
         if not self.is_full:
-            if self.valid_hist_tokens + chunk_tokens > self.cap_hist:
-                raise ValueError(
-                    f"Misaligned ramp-up commit: valid_hist ({self.valid_hist_tokens}) + "
-                    f"chunk ({chunk_tokens}) > cap_hist ({self.cap_hist})"
-                )
             write_offset = self.valid_hist_tokens
             attn_seqlens = self.valid_hist_tokens + chunk_tokens
         else:
@@ -256,7 +238,7 @@ class StaticRollingKVCache:
             self.rope_policy == RoPEPolicy.POST_ROPE_REWIND
             and self.is_full
             and freqs_t is not None
-            and (self.logical_frame + chunk_frames) >= self.rope_refresh_frame
+            and (self.logical_frame + self.max_active_frames) >= self.rope_refresh_frame
         ):
             target_frame = self.sink_frames + self.window_frames
             delta = self.logical_frame - target_frame
@@ -297,7 +279,8 @@ class StreamStatePool:
 
     def clone(self) -> StreamStatePool:
         copied_extra = {
-            k: (v.clone() if hasattr(v, "clone") else v) for k, v in self.extra_banks.items()
+            k: (v.clone() if hasattr(v, "clone") else (v.copy() if hasattr(v, "copy") else v))
+            for k, v in self.extra_banks.items()
         }
         return StreamStatePool(
             self_attn=self.self_attn.clone(),

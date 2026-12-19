@@ -17,7 +17,6 @@ class StepMeta:
 
     write_offset: torch.Tensor          # [B] int32 — token offset where KV chunk writes
     attn_seqlens: torch.Tensor          # [B] int32 — valid KV length for attention
-    valid_hist_gpu: torch.Tensor        # [B] int32 — valid historical KV tokens (for M>1 mask)
     frame_indices: torch.Tensor         # [B, F] int64 — logical frame indices for RoPE
     grid_thw: tuple[int, int, int]      # (F_active, H_p, W_p)
     valid_hist_tokens: int = 0          # CPU mirror for state inspection only
@@ -41,7 +40,6 @@ class StepMeta:
         return cls(
             write_offset=torch.zeros(batch_size, dtype=torch.int32, device=device),
             attn_seqlens=torch.zeros(batch_size, dtype=torch.int32, device=device),
-            valid_hist_gpu=torch.zeros(batch_size, dtype=torch.int32, device=device),
             frame_indices=torch.zeros((batch_size, active_frames), dtype=torch.long, device=device),
             grid_thw=(active_frames, h_p, w_p),
             chunk_tokens=chunk_frames * h_p * w_p,
@@ -63,7 +61,6 @@ class StepMeta:
         """Update static control buffers in-place (non-blocking, zero realloc)."""
         self.write_offset.fill_(write_offset)
         self.attn_seqlens.fill_(attn_seqlens)
-        self.valid_hist_gpu.fill_(valid_hist_tokens)
         if frame_indices is not None:
             self.frame_indices.copy_(frame_indices, non_blocking=True)
         else:

@@ -9,7 +9,7 @@ import uuid
 import torch
 import torch.nn as nn
 
-from nanolive.config import EngineConfig, StreamConfig
+from nanolive.config import EngineConfig, RoPEPolicy, StreamConfig
 from nanolive.engine.kv_cache import CrossAttnCache, StaticRollingKVCache, StreamStatePool
 from nanolive.engine.pipeline import (
     BaseVAEPipeline,
@@ -20,7 +20,7 @@ from nanolive.engine.pipeline import (
     SyncVAEPipeline,
 )
 from nanolive.engine.runner import CUDAGraphRunner, ExecutionRunner
-from nanolive.engine.scheduler import BlockCausalScheduler
+from nanolive.engine.scheduler import BaseScheduler, BlockCausalScheduler, RollingFIFOScheduler
 from nanolive.engine.session import BufferedChunk, StreamSession
 from nanolive.layers.linear import apply_fp8_quantization
 from nanolive.models.loader import load_causal_wan_dit, load_streaming_vae, load_tiny_vae
@@ -144,61 +144,57 @@ class StreamEngine:
             raise ValueError(f"context batch {ctx.shape[0]} != session batch_size {batch_size}")
         return ctx
 
+    def _make_scheduler(self, stream_config: StreamConfig) -> BaseScheduler:
+        if self.config.scheduler == "block_causal":
+            return BlockCausalScheduler(stream_config)
+        if self.config.scheduler == "rolling_fifo":
+            return RollingFIFOScheduler(stream_config)
+        raise ValueError(f"Unsupported scheduler={self.config.scheduler!r}, expected block_causal|rolling_fifo")
+
     def create_session(
-        self,
-        stream_config: StreamConfig,
-        prompt: str | None = None,
-        context_embeds: torch.Tensor | None = None,
-        batch_size: int = 1,
-        seed: int | None = None,
+        self, stream_config: StreamConfig, prompt: str | None = None,
+        context_embeds: torch.Tensor | None = None, batch_size: int = 1, seed: int | None = None,
     ) -> StreamSession:
         ctx = self._encode_prompt(prompt, context_embeds, batch_size=batch_size)
         tok_per_frame = stream_config.tokens_per_latent_frame(self.config.wan, self.config.vae)
-        max_active = max(
-            stream_config.chunk_frames,
-            stream_config.first_chunk_frames or stream_config.chunk_frames,
-        )
+        if self.config.scheduler == "rolling_fifo":
+            if stream_config.first_chunk_frames is not None:
+                raise ValueError("rolling_fifo requires uniform chunk_frames (set first_chunk_frames=None)")
+            max_active = len(stream_config.denoising_steps) * stream_config.chunk_frames
+        else:
+            max_active = max(
+                stream_config.chunk_frames, stream_config.first_chunk_frames or stream_config.chunk_frames
+            )
+        w = self.config.wan
+        eff_refresh = min(stream_config.rope_refresh_frame, w.rope_max_seq_len)
+        if stream_config.rope_policy == RoPEPolicy.POST_ROPE_REWIND:
+            if stream_config.sink_frames + stream_config.window_frames + max_active > eff_refresh:
+                raise ValueError(
+                    f"KV capacity + active ({stream_config.sink_frames + stream_config.window_frames + max_active}) "
+                    f"exceeds effective rope_refresh_frame ({eff_refresh})"
+                )
         kv = StaticRollingKVCache(
-            num_layers=self.config.wan.num_layers,
-            batch_size=batch_size,
-            sink_frames=stream_config.sink_frames,
-            window_frames=stream_config.window_frames,
-            max_active_frames=max_active,
-            tokens_per_frame=tok_per_frame,
-            num_heads=self.config.wan.num_heads,
-            head_dim=self.config.wan.head_dim,
-            dtype=self.dtype,
-            device=self.device,
-            rope_policy=stream_config.rope_policy,
-            rope_refresh_frame=stream_config.rope_refresh_frame,
+            w.num_layers, batch_size, stream_config.sink_frames, stream_config.window_frames,
+            max_active, tok_per_frame, w.num_heads, w.head_dim, self.dtype, self.device,
+            rope_policy=stream_config.rope_policy, rope_refresh_frame=eff_refresh,
         )
         cross = CrossAttnCache(
-            num_layers=self.config.wan.num_layers,
-            batch_size=batch_size,
-            text_len=int(ctx.shape[1]),
-            num_heads=self.config.wan.num_heads,
-            head_dim=self.config.wan.head_dim,
-            dtype=self.dtype,
-            device=self.device,
+            w.num_layers, batch_size, int(ctx.shape[1]), w.num_heads, w.head_dim, self.dtype, self.device
         )
         vae_state = VAEStreamState.create(self.vae.num_cache_slots)
         gen = torch.Generator(device=self.device)
         if seed is not None:
             gen.manual_seed(seed)
-
         return StreamSession(
-            session_id=uuid.uuid4().hex[:12],
-            config=stream_config,
+            session_id=uuid.uuid4().hex[:12], config=stream_config,
             state_pool=StreamStatePool(self_attn=kv, cross_attn=cross),
-            vae_state=vae_state,
-            context_embeds=ctx,
-            generator=gen,
+            vae_state=vae_state, context_embeds=ctx, generator=gen,
         )
 
     def _apply_pending_control(
         self,
         session: StreamSession,
-        scheduler: BlockCausalScheduler,
+        scheduler: BaseScheduler,
         runner: ExecutionRunner,
     ) -> None:
         event = session.control_queue.drain_latest()
@@ -221,11 +217,12 @@ class StreamEngine:
         t0 = time.perf_counter()
         latent_hw = session.config.latent_spatial_hw(self.config.vae)
         runner = self._get_runner(latent_hw)
-        scheduler = BlockCausalScheduler(session.config)
+        scheduler = self._make_scheduler(session.config)
         self._apply_pending_control(session, scheduler, runner)
         chunk_idx = session.chunk_index
-        evt_id = session.active_event_id
-        action_ts = session._pending_action_ts
+        evt_id, action_ts = scheduler.resolve_emitted_control(
+            session, session.active_event_id, session._pending_action_ts
+        )
         session._pending_action_ts = None
 
         clean_latent = scheduler.step_chunk(session, runner, noise=noise)

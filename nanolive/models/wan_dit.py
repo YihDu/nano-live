@@ -44,6 +44,7 @@ class ConditionAdapter(Protocol):
         x: torch.Tensor,
         camera_pose: torch.Tensor | None,
         action: torch.Tensor | None,
+        num_frames: int = 1,
     ) -> torch.Tensor: ...
 
     def on_block_post(
@@ -242,7 +243,9 @@ class CausalWanDiT(nn.Module):
 
         tokens = x_p.flatten(2).transpose(1, 2).contiguous()  # [B, L, D]
         if self.condition_adapter is not None and (camera_pose is not None or action is not None):
-            tokens = self.condition_adapter.on_post_patchify(tokens, camera_pose, action)
+            tokens = self.condition_adapter.on_post_patchify(
+                tokens, camera_pose, action, num_frames=f_p
+            )
 
         # Per-frame timestep embedding in FP32
         t_2d = t.unsqueeze(1).expand(b, f_p) if t.ndim == 1 else t

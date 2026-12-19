@@ -142,6 +142,14 @@ class DualStreamVAEPipeline(BaseVAEPipeline):
         return handle.rgb_frames
 
 
+def _safe_unlink_shm(relay: SharedMemoryRelay, obj: object) -> None:
+    if isinstance(obj, ShmHandle):
+        try:
+            relay.get(obj, unlink=True)
+        except FileNotFoundError:
+            pass
+
+
 class DisaggregatedVAEPipeline(BaseVAEPipeline):
     """Mode B: Decoupled Stage-2 VAE worker (2-GPU P2P or zero-pickle SHM relay)."""
 
@@ -211,11 +219,7 @@ class DisaggregatedVAEPipeline(BaseVAEPipeline):
                 out, err = None, exc
             with self._cond:
                 if self._closed:
-                    if isinstance(out, ShmHandle):
-                        try:
-                            self.relay.get(out, unlink=True)
-                        except FileNotFoundError:
-                            pass
+                    _safe_unlink_shm(self.relay, out)
                     return
                 self._results[ticket] = (out, err)
                 self._cond.notify_all()
@@ -266,17 +270,10 @@ class DisaggregatedVAEPipeline(BaseVAEPipeline):
             # Drain pending input items BEFORE posting sentinel so sentinel is never discarded.
             while not self._in_q.empty():
                 item = self._in_q.get_nowait()
-                if item is not None and isinstance(item[1], ShmHandle):
-                    try:
-                        self.relay.get(item[1], unlink=True)
-                    except FileNotFoundError:
-                        pass
+                if item is not None:
+                    _safe_unlink_shm(self.relay, item[1])
             for out, _ in self._results.values():
-                if isinstance(out, ShmHandle):
-                    try:
-                        self.relay.get(out, unlink=True)
-                    except FileNotFoundError:
-                        pass
+                _safe_unlink_shm(self.relay, out)
             self._results.clear()
             self._in_q.put(None)
             self._cond.notify_all()

@@ -11,7 +11,7 @@ import torch
 from nanolive.config import VAEConfig, WanConfig
 from nanolive.models.stream_vae import StreamingCausalVAEDecoder
 from nanolive.models.tiny_vae import TinyStreamingVAEDecoder
-from nanolive.models.wan_dit import CausalWanDiT
+from nanolive.models.wan_dit import CausalWanDiT, ConditionAdapter
 
 _KNOWN_PREFIXES = ("module.", "model.", "diffusion_model.", "generator.", "backbone.")
 
@@ -148,6 +148,7 @@ def load_causal_wan_dit(
     device: torch.device | str = "cpu",
     dtype: torch.dtype = torch.bfloat16,
     strict: bool = True,
+    condition_adapter: ConditionAdapter | None = None,
 ) -> CausalWanDiT:
     """Instantiate ``CausalWanDiT`` on ``meta`` device and load packed weights directly."""
     raw = load_raw_state_dict(checkpoint_path)
@@ -163,6 +164,8 @@ def load_causal_wan_dit(
             f"missing={missing[:8]} ({len(missing)}), unexpected={unexpected[:8]} ({len(unexpected)})"
         )
 
+    if condition_adapter is not None:
+        model.condition_adapter = condition_adapter
     model.to(device=device, dtype=dtype).eval()
     model.ensure_fp32_sensitive_params()
     return model

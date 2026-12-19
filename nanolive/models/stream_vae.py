@@ -80,6 +80,21 @@ def _update_conv_cache(
     return cache_x
 
 
+def _run_cached_conv(
+    conv: CausalConv3d,
+    x: torch.Tensor,
+    feat_cache: list[torch.Tensor | str | None],
+    cursor: list[int],
+) -> torch.Tensor:
+    idx = cursor[0]
+    next_cache = _update_conv_cache(x, feat_cache, idx)
+    prev = feat_cache[idx]
+    out = conv(x, prev if isinstance(prev, torch.Tensor) else None)
+    feat_cache[idx] = next_cache
+    cursor[0] += 1
+    return out
+
+
 class Resample3d(nn.Module):
     """Spatial 2x and optional causal temporal 2x upsampler (Wan2.1 halves channels; Wan2.2 keeps dim)."""
 
@@ -175,15 +190,7 @@ class ResidualBlock3d(nn.Module):
     ) -> torch.Tensor:
         h = self.shortcut(x)
         for layer in self.residual:
-            if isinstance(layer, CausalConv3d):
-                idx = cursor[0]
-                next_cache = _update_conv_cache(x, feat_cache, idx)
-                prev = feat_cache[idx]
-                x = layer(x, prev if isinstance(prev, torch.Tensor) else None)
-                feat_cache[idx] = next_cache
-                cursor[0] += 1
-            else:
-                x = layer(x)
+            x = _run_cached_conv(layer, x, feat_cache, cursor) if isinstance(layer, CausalConv3d) else layer(x)
         return x + h
 
 
@@ -325,28 +332,12 @@ class StreamingCausalVAEDecoder(nn.Module):
         if self._latents_mean is not None and self._latents_std is not None:
             z_f = (z_f.float() * self._latents_std + self._latents_mean).to(z_f.dtype)
 
-        x = self.post_quant_conv(z_f)
-
-        idx = cursor[0]
-        next_cache = _update_conv_cache(x, fc, idx)
-        prev = fc[idx]
-        x = self.conv1(x, prev if isinstance(prev, torch.Tensor) else None)
-        fc[idx] = next_cache
-        cursor[0] += 1
-
+        x = _run_cached_conv(self.conv1, self.post_quant_conv(z_f), fc, cursor)
         for mod in self.middle:
             x = mod(x, fc, cursor) if isinstance(mod, ResidualBlock3d) else mod(x)
-
         for stage in self.upsamples:
             x = stage(x, fc, cursor, first_frame=first_frame)
-
-        x = self.head_act(self.head_norm(x))
-        idx = cursor[0]
-        next_cache = _update_conv_cache(x, fc, idx)
-        prev = fc[idx]
-        x = self.head_conv(x, prev if isinstance(prev, torch.Tensor) else None)
-        fc[idx] = next_cache
-        cursor[0] += 1
+        x = _run_cached_conv(self.head_conv, self.head_act(self.head_norm(x)), fc, cursor)
 
         if cursor[0] != self.num_cache_slots:
             raise RuntimeError(f"VAE cache slot mismatch: visited {cursor[0]} != {self.num_cache_slots}")

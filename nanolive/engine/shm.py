@@ -35,6 +35,17 @@ def _cleanup_weak(ref: weakref.ReferenceType[SharedMemoryRelay]) -> None:
         relay.cleanup_all()
 
 
+def _close_and_unlink(shm: shared_memory.SharedMemory) -> None:
+    try:
+        shm.close()
+    except Exception:
+        pass
+    try:
+        shm.unlink()
+    except FileNotFoundError:
+        pass
+
+
 class SharedMemoryRelay:
     """Zero-pickle POSIX ``/dev/shm`` tensor relay with deterministic leak-free cleanup."""
 
@@ -71,11 +82,7 @@ class SharedMemoryRelay:
                     raise RuntimeError("SharedMemoryRelay closed during put()")
                 self._live[name] = shm
         except BaseException:
-            shm.close()
-            try:
-                shm.unlink()
-            except FileNotFoundError:
-                pass
+            _close_and_unlink(shm)
             raise
         return ShmHandle(name=name, shape=tuple(cpu_t.shape), dtype_name=dtype_name, nbytes=nbytes)
 
@@ -96,21 +103,13 @@ class SharedMemoryRelay:
                 out = buf_u8.view(dtype).reshape(handle.shape).clone()
         finally:
             if unlink:
-                shm.close()
-                try:
-                    shm.unlink()
-                except FileNotFoundError:
-                    pass
+                _close_and_unlink(shm)
             elif opened_locally:
                 shm.close()
             else:
                 with self._lock:
                     if self._closed:
-                        shm.close()
-                        try:
-                            shm.unlink()
-                        except FileNotFoundError:
-                            pass
+                        _close_and_unlink(shm)
                     else:
                         self._live[handle.name] = shm
         return out.to(device=device)
@@ -127,11 +126,4 @@ class SharedMemoryRelay:
             items = list(self._live.items())
             self._live.clear()
         for _, shm in items:
-            try:
-                shm.close()
-            except Exception:
-                pass
-            try:
-                shm.unlink()
-            except FileNotFoundError:
-                pass
+            _close_and_unlink(shm)

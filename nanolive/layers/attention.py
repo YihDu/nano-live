@@ -119,11 +119,7 @@ def _sdpa_static_attention(
     if meta.num_active_chunks > 1:
         c_tok = meta.chunk_tokens
         q_chunk = torch.arange(l_q, dtype=torch.int32, device=q.device) // c_tok  # [L_q]
-        hist = meta.valid_hist_gpu.unsqueeze(1) if use_kv_mask else torch.zeros(
-            (q.shape[0], 1), dtype=torch.int32, device=q.device
-        )
-        # Active window starts at write_offset (or 0 when no KV cache is attached).
-        active_start = meta.write_offset.unsqueeze(1) if use_kv_mask else hist
+        active_start = meta.write_offset.unsqueeze(1) if use_kv_mask else 0
         k_rel = k_pos.unsqueeze(0) - active_start  # [B, L_buf]
         in_active = (k_rel >= 0) & (k_rel < l_q)
         k_chunk = torch.where(in_active, k_rel // c_tok, -1)  # [B, L_buf]

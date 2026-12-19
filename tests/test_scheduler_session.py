@@ -143,7 +143,7 @@ class TestSchedulerSessionAndGuardrails(unittest.TestCase):
         hot_path_files = {
             "wan_dit.py", "attention.py", "kv_cache.py", "kernels.py",
             "linear.py", "stream_vae.py", "tiny_vae.py", "scheduler.py",
-            "context.py", "runner.py",
+            "context.py", "runner.py", "adapters.py",
         }
         forbidden_sync_attrs = {"item", "tolist", "cpu", "numpy"}
 
