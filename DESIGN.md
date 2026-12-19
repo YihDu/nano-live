@@ -1,7 +1,7 @@
 # nano-live: Top-Level Architecture Design
 
-> **Status**: v0.2 (Finalized Architecture — M0 Implementation)  
-> **Scope**: Minimal, readable, high-performance real-time streaming video generation inference engine (~2,200–2,500 core LOC).
+> **Status**: v0.2 (Finalized Architecture — M0–M3 Complete, Tier-1 CPU Verified)  
+> **Scope**: Minimal, readable, high-performance real-time streaming video generation inference engine (`<= 3,000` core code LOC, `<= 300 LOC`/file).
 
 ---
 
@@ -57,9 +57,9 @@ Modern video generation is shifting from offline full-clip synthesis to **real-t
 ```text
                     +-------------------------------------------+
                     |         User / Interactive Client         |
-                    |  engine.create_session(prompt, config)    |
-                    |  for rgb in session.stream(): ...         |
-                    |  session.update_prompt / push_control()   |
+                    |  engine.create_session(cfg, prompt=...)   |
+                    |  for rgb in engine.stream(session, N):... |
+                    |  session.push_control(ControlEvent(...))  |
                     +---------------------+---------------------+
                                           |
                           +---------------v---------------+
@@ -118,28 +118,37 @@ nano-live/
 │   ├── stream_mp4.py               # Minimal streaming + live prompt-switch demo (M1/M2)
 │   └── ws_server.py                # Thin /v1/realtime_video/generate WebSocket server (M2)
 ├── tests/                          # 100% CPU-runnable Tier-1 invariant & parity suite
-│   ├── test_kv_cache.py            # Ring wrap (60+ chunks), sink, RoPE rewind/rel, fork
+│   ├── test_kv_cache.py            # Ring wrap (65 chunks), sink, RoPE rewind/rel, fork
 │   ├── test_stream_vae.py          # Chunked vs monolithic VAE parity (Wan2.1 & Wan2.2)
 │   ├── test_wan_dit_and_loader.py  # PackedQKV, per-frame t, skip_head, causal KV parity, loader
-│   └── test_scheduler_session.py   # E2E M0 loop, PacingBuffer preemption, kv_recache, import guard
-└── nanolive/                       # Core runtime (STRICT BUDGET: <= 2,500 LOC)
-    ├── __init__.py                 # Public facade exports (StreamEngine, configs, events)
-    ├── config.py           (~110)  # WanConfig (1.3B / 5B), RoPEPolicy, StreamConfig, EngineConfig
-    ├── context.py          (~ 80)  # StepMeta (static int32) + ControlEvent (None when absent)
+│   ├── test_runner_and_fp8.py      # CUDAGraphRunner, selective FP8, flow_shift, VAE loader
+│   ├── test_pipeline_and_tiny_vae.py # DualStream, SHM relay 0-leak, Disaggregated, TAEHV parity
+│   ├── test_rolling_fifo_and_adapters.py # RollingFIFO rewind/recache/A2F, ActionConditionAdapter
+│   ├── test_scheduler_session.py   # E2E M0 loop, PacingBuffer preemption, AST/LOC guardrails
+│   └── test_bench_and_examples.py  # bench.py dry-run, stream_mp4.py, ws_server.py protocol
+└── nanolive/                       # Core runtime (STRICT BUDGET: <= 3,000 code LOC, <= 300/file)
+    ├── __init__.py                 # Public facade exports
+    ├── config.py                   # WanConfig (1.3B / 5B), VAEConfig, RoPEPolicy, Stream/EngineConfig
+    ├── context.py                  # StepMeta (static GPU int32) + ControlEvent (None when absent)
     ├── engine/
-    │   ├── kv_cache.py     (~260)  # StaticRollingKVCache + StreamStatePool + RoPE rewind + recache
-    │   ├── session.py      (~210)  # StreamSession + ControlQueue + PacingBuffer + SLO tracker
-    │   ├── scheduler.py    (~210)  # BlockCausalScheduler (M0) + RollingFIFOScheduler (M2)
-    │   ├── runner.py       (~220)  # EagerRunner (M0) + Dual-Variant CUDAGraphRunner (M1)
-    │   └── pipeline.py     (~220)  # Sync (M0) + Mode A 1-GPU Dual-Stream + Mode B 2-GPU IPC (M1)
+    │   ├── engine.py               # StreamEngine orchestrator + 1-chunk DiT||VAE pipelining
+    │   ├── kv_cache.py             # StaticRollingKVCache + StreamStatePool + RoPE rewind + recache
+    │   ├── session.py              # StreamSession + ControlQueue + PacingBuffer + SLO telemetry
+    │   ├── scheduler.py            # BlockCausalScheduler (M=1) & RollingFIFOScheduler (M=K)
+    │   ├── runner.py               # ExecutionRunner + Dual-Variant CUDAGraphRunner (weakref safe)
+    │   ├── pipeline.py             # Sync + Mode A 1-GPU Dual-Stream + Mode B 2-GPU Disagg VAE
+    │   └── shm.py                  # SharedMemoryRelay (zero-pickle /dev/shm put/get/cleanup)
     ├── layers/
-    │   ├── linear.py       (~130)  # PackedQKVLinear + FP8Linear (torch._scaled_mm)
-    │   ├── kernels.py      (~180)  # Triton scatter_kv_chunk & rope_rewind (+ CPU fallback)
-    │   └── attention.py    (~180)  # 3D Wan RoPE, flash_attn_with_kvcache/SDPA, CrossAttention
+    │   ├── linear.py               # PackedQKVLinear + FP8Linear (torch._scaled_mm) + quantizer
+    │   ├── kernels.py              # Triton scatter_kv_chunk & rope_rewind (+ CPU fallback)
+    │   └── attention.py            # 3D Wan RoPE, flash_attn_with_kvcache/static SDPA, CrossAttn
     └── models/
-        ├── loader.py       (~160)  # meta init + safetensors/.pt direct loader & QKV packing
-        ├── wan_dit.py      (~280)  # Stateless CausalWanDiT (1.3B & 5B, per-frame t, hooks)
-        └── stream_vae.py   (~280)  # Stateless StreamingCausalVAEDecoder (Wan2.1 & Wan2.2)
+        ├── loader.py               # meta init + direct DiT/VAE/TAEHV loaders & QKV packing
+        ├── wan_dit.py              # Stateless CausalWanDiT (1.3B & 5B, per-frame t, hooks)
+        ├── stream_vae.py           # Stateless StreamingCausalVAEDecoder (Wan2.1 & Wan2.2)
+        ├── tiny_vae.py             # Stateless TinyStreamingVAEDecoder (TAEHV/TAEW22 compatible)
+        ├── adapters.py             # Reference Step-0 zero-perturbation ActionConditionAdapter
+        └── text_encoder.py         # Cold-path lazy UMT5PromptEncoder
 ```
 
 ---
@@ -163,9 +172,10 @@ nano-live/
 class StepMeta:
     write_offset: torch.Tensor      # [B] int32 — token offset where scatter_kv_chunk writes
     attn_seqlens: torch.Tensor      # [B] int32 — valid KV length passed to attention
-    rope_start_frame: torch.Tensor  # [B] int32 — logical frame index for current chunk RoPE
-    valid_hist_tokens: int          # CPU mirror for non-graph fallback & state checks
-    is_commit: bool                 # Static variant selector (denoise vs commit(skip_head))
+    frame_indices: torch.Tensor     # [B, F] int64 — logical frame indices for RoPE
+    grid_thw: tuple[int, int, int]  # (F_active, H_p, W_p)
+    valid_hist_tokens: int = 0      # CPU mirror for state inspection only
+    is_commit: bool = False         # Static variant selector (denoise vs commit(skip_head))
     skip_head: bool = False         # Skip final Head projection during clean KV commit pass
 ```
 

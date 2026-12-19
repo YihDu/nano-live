@@ -57,6 +57,8 @@ class SyncVAEPipeline(BaseVAEPipeline):
 
     def collect(self, handle: DecodeHandle) -> torch.Tensor:
         assert handle.rgb_frames is not None
+        if handle.rgb_frames.is_cuda:
+            torch.cuda.current_stream(self.vae_device).synchronize()
         return handle.rgb_frames
 
 
@@ -133,13 +135,10 @@ class DualStreamVAEPipeline(BaseVAEPipeline):
     def collect(self, handle: DecodeHandle) -> torch.Tensor:
         assert handle.rgb_frames is not None
         if handle.done_event is not None:
-            if handle.pin_d2h:
-                handle.done_event.synchronize()
-            else:
-                caller_stream = torch.cuda.current_stream(self.vae_device)
-                caller_stream.wait_event(handle.done_event)
-                handle.rgb_frames.record_stream(caller_stream)
-        return handle.rgb_frames
+            handle.done_event.synchronize()
+            if not handle.pin_d2h:
+                handle.rgb_frames.record_stream(torch.cuda.current_stream(self.vae_device))
+        return handle.rgb_frames.clone() if handle.pin_d2h else handle.rgb_frames
 
 
 def _safe_unlink_shm(relay: SharedMemoryRelay, obj: object) -> None:
@@ -188,21 +187,14 @@ class DisaggregatedVAEPipeline(BaseVAEPipeline):
             with torch.cuda.stream(self._worker_stream):
                 if ready_evt is not None:
                     self._worker_stream.wait_event(ready_evt)
-                if z_t.is_cuda and z_t.device != self.vae_device:
-                    src_stream = torch.cuda.current_stream(z_t.device)
-                    if ready_evt is not None:
-                        src_stream.wait_event(ready_evt)
-                    z_dst = z_t.to(device=self.vae_device, non_blocking=True)
-                    z_t.record_stream(src_stream)
-                elif z_t.is_cuda:
+                z_dst = z_t.to(device=self.vae_device, non_blocking=z_t.is_cuda)
+                if z_t.is_cuda and z_t.device == self.vae_device:
                     z_t.record_stream(self._worker_stream)
-                    z_dst = z_t
-                else:
-                    z_dst = z_t.to(device=self.vae_device)
                 rgb = self.vae.decode_chunk(z_dst, vae_state)
                 done_evt = torch.cuda.Event()
                 done_evt.record(self._worker_stream)
-            return (rgb, done_evt)
+            # Keep z_t alive until done_evt.synchronize() completes in collect() (P2P safe).
+            return (rgb, done_evt, z_t)
         return self.vae.decode_chunk(z_t.to(device=self.vae_device), vae_state)
 
     def _worker_loop(self) -> None:
@@ -254,10 +246,9 @@ class DisaggregatedVAEPipeline(BaseVAEPipeline):
         if isinstance(out, ShmHandle):
             return self.relay.get(out, device=self.vae_device, unlink=True)
         if isinstance(out, tuple):
-            rgb, done_evt = out
-            consumer_stream = torch.cuda.current_stream(rgb.device)
-            consumer_stream.wait_event(done_evt)
-            rgb.record_stream(consumer_stream)
+            rgb, done_evt, _ = out
+            done_evt.synchronize()
+            rgb.record_stream(torch.cuda.current_stream(rgb.device))
             return rgb
         assert isinstance(out, torch.Tensor)
         return out

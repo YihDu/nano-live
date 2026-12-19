@@ -51,11 +51,14 @@ Run via:
 ```bash
 python -m unittest discover -s tests -v
 ```
-Required test coverage per milestone:
-- `test_kv_cache.py`: Ramp-up $\to$ steady-state ring wrap-around over 50+ chunks, sink protection, non-mutating denoise vs commit pointer advancement, RoPE rewind index invariants.
-- `test_stream_vae.py`: Streaming chunk-by-chunk decode vs full-clip decode numerical equivalence (`max_abs_diff < 1e-4` in FP32) including Frame-0 `'Rep'` boundary.
-- `test_schedulers.py`: Mock tiny `CausalWanDiT` verifying `BlockCausalScheduler` and `StreamBatchScheduler` tensor shapes, step counts, and `kv_recache()` sink preservation.
-- `test_loader.py`: Synthetic checkpoint key mapping & QKV packing parity against unpacked `q/k/v` projections.
+Required test coverage:
+- `test_kv_cache.py`: Ramp-up $\to$ steady-state ring wrap-around over 60+ chunks, sink protection, non-mutating denoise vs commit pointer advancement, O(1) RoPE rewind & `PRE_ROPE_RELATIVISTIC` slot invariants.
+- `test_stream_vae.py`: Streaming chunk-by-chunk decode vs full-clip decode numerical equivalence (`max_abs_diff < 1e-4` in FP32) for Wan2.1 & Wan2.2 including Frame-0 `'Rep'` boundary.
+- `test_wan_dit_and_loader.py`: Packed QKV `.pt`/`.safetensors` loading parity, per-frame `t:[B,F]`, `skip_head=True`, block-causal KV attention parity, FP32 sensitive params, and `PRE_ROPE_RELATIVISTIC` rollout.
+- `test_runner_and_fp8.py`: `CUDAGraphRunner` static-buffer & weakref eviction, selective `FP8Linear` quantization, flow-shift warping, and Wan2.1/Wan2.2 VAE checkpoint loading.
+- `test_pipeline_and_tiny_vae.py`: `DualStreamVAEPipeline`, `SharedMemoryRelay` (`unlink=False/True`, zero `/dev/shm` leaks on abort), `DisaggregatedVAEPipeline` deadlock-free close, and `TinyStreamingVAEDecoder` (TAEHV) parity.
+- `test_rolling_fifo_and_adapters.py`: `RollingFIFOScheduler` infinite rewind, prompt recache, M-chunk A2F tracking, zero dead priming graphs, and Step-0 zero-perturbation `ActionConditionAdapter`.
+- `test_scheduler_session.py` & `test_bench_and_examples.py`: E2E `StreamEngine`, `PacingBuffer` preemption, AST import/sync/LOC guardrails, `bench.py --dry-run-cpu`, `examples/stream_mp4.py`, and `examples/ws_server.py`.
 
 ### Tier 2 — GPU Parity & Honest Benchmarking (`bench.py`)
 1. **Parity Before Speed**: No optimization (Triton kernel, CUDA Graph, FP8, async VAE) may be merged into default mode without first logging its numerical parity (`max_abs_diff`, `cosine_sim`, and rollout `PSNR`/`SSIM` vs BF16 baseline).

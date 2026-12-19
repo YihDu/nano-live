@@ -246,8 +246,7 @@ class StreamEngine:
             action_timestamp_s=action_ts,
         )
         session.pacing_buffer.push(chunk)
-        emitted = session.pacing_buffer.pop()
-        assert emitted is not None
+        emitted = session.pacing_buffer.pop() or chunk
         session.telemetry.record_chunk(emitted, latency_ms=(now - t0) * 1000.0, emit_time_s=now)
         return emitted
 

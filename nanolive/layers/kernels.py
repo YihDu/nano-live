@@ -37,8 +37,8 @@ if _HAS_TRITON:
         head_dim: tl.constexpr,
         BLOCK_D: tl.constexpr,
     ):
-        pid_b = tl.program_id(0)
-        pid_t = tl.program_id(1)
+        pid_t = tl.program_id(0)
+        pid_b = tl.program_id(1)
         pid_h = tl.program_id(2)
 
         write_base = tl.load(offset_ptr + pid_b)
@@ -83,7 +83,7 @@ def scatter_kv_chunk(
         k_c = k_new.contiguous()
         v_c = v_new.contiguous()
         block_d = triton.next_power_of_2(d)
-        grid = (b, l_chunk, h)
+        grid = (l_chunk, b, h)
         _scatter_kv_chunk_kernel[grid](
             kv_buf,
             k_c,

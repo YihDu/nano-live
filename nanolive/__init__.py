@@ -7,8 +7,8 @@ from .engine import (
     StaticRollingKVCache, StreamEngine, StreamSession, StreamStatePool,
 )
 from .models import (
-    ActionConditionAdapter, CausalWanDiT, StreamingCausalVAEDecoder,
-    TinyStreamingVAEDecoder, VAEStreamState, load_causal_wan_dit,
+    ActionConditionAdapter, CausalWanDiT, StreamingCausalVAEDecoder, TinyStreamingVAEDecoder,
+    UMT5PromptEncoder, VAEStreamState, load_causal_wan_dit, load_streaming_vae, load_tiny_vae,
 )
 
 __all__ = [
@@ -16,5 +16,6 @@ __all__ = [
     "ControlEvent", "EngineConfig", "PacingBuffer", "PreemptionPolicy", "RollingFIFOScheduler",
     "RoPEPolicy", "StaticRollingKVCache", "StepMeta", "StreamConfig", "StreamEngine",
     "StreamSession", "StreamStatePool", "StreamingCausalVAEDecoder", "TinyStreamingVAEDecoder",
-    "VAEConfig", "VAEStreamState", "WanConfig", "load_causal_wan_dit",
+    "UMT5PromptEncoder", "VAEConfig", "VAEStreamState", "WanConfig",
+    "load_causal_wan_dit", "load_streaming_vae", "load_tiny_vae",
 ]
