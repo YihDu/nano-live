@@ -1,8 +1,24 @@
-# Nano-Live
+<p align="center">
+  <img src="./assets/banner.svg" alt="nano-live" width="100%" />
+</p>
 
-A lightweight streaming video inference engine built from scratch in ~3,000 lines of PyTorch and Triton.
+<p align="center">
+  <a href="https://www.python.org/"><img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-334155?style=flat-square&logo=python&logoColor=white" /></a>
+  <a href="https://pytorch.org/"><img alt="PyTorch" src="https://img.shields.io/badge/PyTorch-2.5%2B-334155?style=flat-square&logo=pytorch&logoColor=white" /></a>
+  <a href="https://triton-lang.org/"><img alt="Triton" src="https://img.shields.io/badge/Triton-3.0%2B-2563eb?style=flat-square" /></a>
+  <a href="#benchmark"><img alt="H20Z Benchmark" src="https://img.shields.io/badge/H20Z-58.8_FPS_%40_480p-2563eb?style=flat-square" /></a>
+  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" /></a>
+</p>
 
-`nano-live` implements real-time chunk-by-chunk video generation for **Wan2.1-1.3B** and **Wan2.2-5B** without depending on `diffusers`, `vLLM`, or `SGLang`. It is designed to be small enough to read in an afternoon while keeping the core systems optimizations needed for interactive streaming.
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#benchmark">Benchmarks</a> ·
+  <a href="./DESIGN.md">Design Doc</a>
+</p>
+
+`nano-live` is a lightweight streaming video inference engine built from scratch in ~3,000 lines of PyTorch and Triton. It runs official **Wan2.1-1.3B** and **Wan2.2-5B** weights chunk-by-chunk without depending on `diffusers`, `vLLM`, or `SGLang`, keeping the codebase small enough to read in an afternoon while implementing the core optimizations needed for real-time interactive streaming.
 
 ## Key Features
 
@@ -137,6 +153,28 @@ python bench.py --preset wan22_5b --height 480 --width 864 \
 | **3D VAE** | `Wan2.1_VAE.pth` (16-ch), `Wan2.2_VAE.pth` (48-ch) | Stateful chunk-wise 3D causal decoding |
 | **Tiny VAE** | `taew2_1.pth`, `taew2_2.pth` (`madebyollin/taehv`) | Drop-in fast streaming decoder |
 | **Text Encoder** | UMT5-XXL (`transformers`) | Optional CPU-pinned prompt encoder |
+
+<details>
+<summary><strong>Codebase Map (~2,966 LOC across 22 files)</strong></summary>
+
+```text
+nanolive/
+├── config.py, context.py          # configs and per-step device metadata
+├── layers/
+│   ├── kernels.py                 # Triton KV scatter, 2-kernel FP8 quant, RoPE rewind
+│   ├── linear.py, attention.py    # packed QKV, FP8 linear, 3D RoPE, masked SDPA
+├── models/
+│   ├── wan_dit.py, loader.py      # Wan2.1 / Wan2.2 DiT and checkpoint loader
+│   ├── stream_vae.py, tiny_vae.py # streaming 3D VAE and TAEHV decoder
+│   └── adapters.py, text_encoder.py
+└── engine/
+    ├── kv_cache.py, runner.py     # rolling KV slab and dual CUDA Graphs
+    ├── scheduler.py, session.py   # block-causal / FIFO schedulers, live controls
+    ├── pipeline.py, shm.py        # 1-GPU stream and 2-GPU SHM VAE pipelines
+    └── engine.py                  # top-level StreamEngine
+```
+
+</details>
 
 ## Testing
 
