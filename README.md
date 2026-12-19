@@ -5,11 +5,11 @@
 </p>
 
 <p align="center">
-  <img alt="Core LOC" src="https://img.shields.io/badge/Core_LOC-2%2C966_%2F_3%2C000-0ea5e9?style=flat-square" />
-  <img alt="Peak Throughput" src="https://img.shields.io/badge/H20Z_Peak-58.8_FPS_%40_480p-10b981?style=flat-square" />
-  <img alt="VRAM Drift" src="https://img.shields.io/badge/100--Chunk_VRAM_Drift-0.00_MiB-8b5cf6?style=flat-square" />
-  <img alt="Backbones" src="https://img.shields.io/badge/Weights-Wan2.1--1.3B_%7C_Wan2.2--5B_%7C_TAEW22-f59e0b?style=flat-square" />
-  <img alt="Tests" src="https://img.shields.io/badge/Tests-29_CPU_%2B_4_CUDA_Passing-22c55e?style=flat-square" />
+  <img alt="Core LOC" src="https://img.shields.io/badge/Core_LOC-2%2C966_%2F_3%2C000-1e293b?style=flat-square&labelColor=0f172a" />
+  <img alt="Peak Throughput" src="https://img.shields.io/badge/H20Z_Peak-58.8_FPS_%40_480p-2563eb?style=flat-square&labelColor=0f172a" />
+  <img alt="VRAM Drift" src="https://img.shields.io/badge/100--Chunk_VRAM_Drift-0.00_MiB-1e293b?style=flat-square&labelColor=0f172a" />
+  <img alt="Backbones" src="https://img.shields.io/badge/Weights-Wan2.1--1.3B_%7C_Wan2.2--5B_%7C_TAEW22-1e293b?style=flat-square&labelColor=0f172a" />
+  <img alt="Tests" src="https://img.shields.io/badge/Tests-29_CPU_%2B_4_CUDA_Passing-1e293b?style=flat-square&labelColor=0f172a" />
 </p>
 
 Inspired by `nano-vllm`, `vLLM-Omni`, `SGLang Diffusion`, `Self-Forcing`, `LongLive`, and `StreamDiffusionV2` — built from scratch with **zero `diffusers`, `peft`, `accelerate`, `vllm`, or `sglang` dependencies** inside `nanolive/`, strict `<= 300 LOC/file` readability, and **zero hot-path host syncs** verified under `torch.cuda.set_sync_debug_mode("error")`.
