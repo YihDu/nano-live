@@ -1,167 +1,125 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" width="1120" height="420" role="img" aria-label="nano-live Streaming Execution Pipeline Timelines">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 320" width="960" height="320" role="img" aria-label="Streaming Pipeline Overlap Comparison">
   <defs>
     <style>
-      .title { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 700; fill: #F1F5F9; }
-      .sub { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 400; fill: #94A3B8; }
-      .lane { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 600; fill: #E2E8F0; }
-      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #94A3B8; }
-      .barTxt { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-weight: 600; fill: #F8FAFC; }
-      .barDark { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-weight: 600; fill: #0F172A; }
+      .h1 { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 600; fill: #0F172A; }
+      .h2 { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 600; fill: #1E293B; }
+      .body { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 400; fill: #64748B; }
+      .barW { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 600; fill: #FFFFFF; }
+      .barD { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 600; fill: #1E293B; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #475569; }
     </style>
   </defs>
 
-  <rect x="0" y="0" width="1120" height="420" rx="14" fill="#0B0F17" stroke="#1E293B" stroke-width="1.2"/>
+  <rect x="0" y="0" width="960" height="320" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
 
-  <text x="32" y="38" class="title" font-size="19">Execution Waterfall · Why Disaggregated &amp; Tiny-VAE Break the Sync Wall</text>
-  <text x="32" y="59" class="sub" font-size="12">Steady-state Chunks C0–C3 (Wan2.2-5B 480p scale: DiT ≈ 340 ms, Causal3D VAE ≈ 210 ms, TAEW22 ≈ 20 ms)</text>
+  <text x="28" y="34" class="h1" font-size="15.5">Chunk Execution Timeline (Wan2.2-5B, 480p)</text>
+  <text x="28" y="52" class="body" font-size="11.5">Moving the 3D VAE to a second GPU hides decode time behind the next chunk; Tiny VAE shrinks decode to ~20 ms</text>
 
-  <!-- Cohesive Legend (2-tone slate/cobalt family) -->
-  <rect x="654" y="23" width="13" height="13" rx="3" fill="#2563EB"/>
-  <text x="673" y="34" class="mono" font-size="10.5" fill="#CBD5E1">DiT (4-step Graph)</text>
-  <rect x="810" y="23" width="13" height="13" rx="3" fill="#475569"/>
-  <text x="829" y="34" class="mono" font-size="10.5" fill="#CBD5E1">Causal3D VAE</text>
-  <rect x="932" y="23" width="13" height="13" rx="3" fill="#93C5FD"/>
-  <text x="951" y="34" class="mono" font-size="10.5" fill="#CBD5E1">TAEW22</text>
-  <circle cx="1028" cy="29.5" r="4" fill="#E2E8F0"/>
-  <text x="1039" y="34" class="mono" font-size="10.5" fill="#CBD5E1">Emit</text>
+  <!-- Simple Legend -->
+  <rect x="650" y="22" width="12" height="12" rx="2" fill="#2563EB"/>
+  <text x="668" y="32" class="body" font-size="11">DiT (4 steps)</text>
+  <rect x="752" y="22" width="12" height="12" rx="2" fill="#CBD5E1"/>
+  <text x="770" y="32" class="body" font-size="11">3D VAE</text>
+  <rect x="826" y="22" width="12" height="12" rx="2" fill="#93C5FD"/>
+  <text x="844" y="32" class="body" font-size="11">Tiny VAE</text>
 
-  <!-- Time grid -->
-  <g stroke="#1E293B" stroke-width="1" stroke-dasharray="3 3">
-    <line x1="230" y1="80" x2="230" y2="386"/>
-    <line x1="390" y1="80" x2="390" y2="386"/>
-    <line x1="550" y1="80" x2="550" y2="386"/>
-    <line x1="710" y1="80" x2="710" y2="386"/>
-    <line x1="870" y1="80" x2="870" y2="386"/>
-    <line x1="1030" y1="80" x2="1030" y2="386"/>
+  <!-- Grid -->
+  <g stroke="#F1F5F9" stroke-width="1">
+    <line x1="180" y1="68" x2="180" y2="292"/>
+    <line x1="330" y1="68" x2="330" y2="292"/>
+    <line x1="480" y1="68" x2="480" y2="292"/>
+    <line x1="630" y1="68" x2="630" y2="292"/>
+    <line x1="780" y1="68" x2="780" y2="292"/>
   </g>
-  <text x="230" y="403" text-anchor="middle" class="mono" font-size="10" fill="#64748B">0.0s</text>
-  <text x="390" y="403" text-anchor="middle" class="mono" font-size="10" fill="#64748B">0.5s</text>
-  <text x="550" y="403" text-anchor="middle" class="mono" font-size="10" fill="#64748B">1.0s</text>
-  <text x="710" y="403" text-anchor="middle" class="mono" font-size="10" fill="#64748B">1.5s</text>
-  <text x="870" y="403" text-anchor="middle" class="mono" font-size="10" fill="#64748B">2.0s</text>
-  <text x="1030" y="403" text-anchor="middle" class="mono" font-size="10" fill="#64748B">2.5s</text>
+  <text x="180" y="306" text-anchor="middle" class="mono" font-size="10">0.0s</text>
+  <text x="330" y="306" text-anchor="middle" class="mono" font-size="10">0.5s</text>
+  <text x="480" y="306" text-anchor="middle" class="mono" font-size="10">1.0s</text>
+  <text x="630" y="306" text-anchor="middle" class="mono" font-size="10">1.5s</text>
+  <text x="780" y="306" text-anchor="middle" class="mono" font-size="10">2.0s</text>
 
-  <!-- ROW 1: m0_sync -->
-  <rect x="32" y="88" width="184" height="56" rx="7" fill="#111827" stroke="#1F2937"/>
-  <text x="44" y="110" class="lane" font-size="12.5">m0_sync (1 GPU)</text>
-  <text x="44" y="128" class="mono" font-size="10">Serial DiT → VAE</text>
+  <!-- Row 1: Serial -->
+  <text x="28" y="96" class="h2" font-size="12">Serial (1 GPU)</text>
+  <text x="28" y="111" class="body" font-size="10.5">21.4 FPS</text>
+  <rect x="180" y="82" width="96" height="28" rx="4" fill="#2563EB"/>
+  <text x="228" y="100" text-anchor="middle" class="barW" font-size="10.5">DiT 0</text>
+  <rect x="278" y="82" width="60" height="28" rx="4" fill="#CBD5E1"/>
+  <text x="308" y="100" text-anchor="middle" class="barD" font-size="10">VAE 0</text>
 
-  <rect x="230" y="98" width="108" height="34" rx="4" fill="#2563EB" fill-opacity="0.85"/>
-  <text x="284" y="119" text-anchor="middle" class="barTxt" font-size="10.5">DiT C0</text>
-  <rect x="339" y="98" width="67" height="34" rx="4" fill="#475569"/>
-  <text x="372" y="119" text-anchor="middle" class="barTxt" font-size="10">VAE C0</text>
-  <circle cx="409" cy="115" r="3.8" fill="#E2E8F0"/>
+  <rect x="342" y="82" width="96" height="28" rx="4" fill="#2563EB"/>
+  <text x="390" y="100" text-anchor="middle" class="barW" font-size="10.5">DiT 1</text>
+  <rect x="440" y="82" width="60" height="28" rx="4" fill="#CBD5E1"/>
+  <text x="470" y="100" text-anchor="middle" class="barD" font-size="10">VAE 1</text>
 
-  <rect x="414" y="98" width="108" height="34" rx="4" fill="#2563EB" fill-opacity="0.85"/>
-  <text x="468" y="119" text-anchor="middle" class="barTxt" font-size="10.5">DiT C1</text>
-  <rect x="523" y="98" width="67" height="34" rx="4" fill="#475569"/>
-  <text x="556" y="119" text-anchor="middle" class="barTxt" font-size="10">VAE C1</text>
-  <circle cx="593" cy="115" r="3.8" fill="#E2E8F0"/>
+  <rect x="504" y="82" width="96" height="28" rx="4" fill="#2563EB"/>
+  <text x="552" y="100" text-anchor="middle" class="barW" font-size="10.5">DiT 2</text>
+  <rect x="602" y="82" width="60" height="28" rx="4" fill="#CBD5E1"/>
+  <text x="632" y="100" text-anchor="middle" class="barD" font-size="10">VAE 2</text>
 
-  <rect x="598" y="98" width="108" height="34" rx="4" fill="#2563EB" fill-opacity="0.85"/>
-  <text x="652" y="119" text-anchor="middle" class="barTxt" font-size="10.5">DiT C2</text>
-  <rect x="707" y="98" width="67" height="34" rx="4" fill="#475569"/>
-  <text x="740" y="119" text-anchor="middle" class="barTxt" font-size="10">VAE C2</text>
-  <circle cx="777" cy="115" r="3.8" fill="#E2E8F0"/>
+  <rect x="666" y="82" width="96" height="28" rx="4" fill="#2563EB"/>
+  <text x="714" y="100" text-anchor="middle" class="barW" font-size="10.5">DiT 3</text>
+  <rect x="764" y="82" width="60" height="28" rx="4" fill="#CBD5E1"/>
+  <text x="794" y="100" text-anchor="middle" class="barD" font-size="10">VAE 3</text>
 
-  <rect x="782" y="98" width="108" height="34" rx="4" fill="#2563EB" fill-opacity="0.85"/>
-  <text x="836" y="119" text-anchor="middle" class="barTxt" font-size="10.5">DiT C3</text>
-  <rect x="891" y="98" width="67" height="34" rx="4" fill="#475569"/>
-  <text x="924" y="119" text-anchor="middle" class="barTxt" font-size="10">VAE C3</text>
-  <circle cx="961" cy="115" r="3.8" fill="#E2E8F0"/>
+  <!-- Row 2: Dual Stream (1 GPU) -->
+  <text x="28" y="150" class="h2" font-size="12">Async VAE (1 GPU)</text>
+  <text x="28" y="165" class="body" font-size="10.5">22.9 FPS (shared SMs)</text>
+  <rect x="180" y="132" width="94" height="20" rx="3" fill="#2563EB"/>
+  <text x="227" y="146" text-anchor="middle" class="barW" font-size="9.5">DiT 0</text>
+  <rect x="276" y="154" width="58" height="20" rx="3" fill="#CBD5E1"/>
+  <text x="305" y="168" text-anchor="middle" class="barD" font-size="9.5">VAE 0</text>
 
-  <text x="976" y="119" class="mono" font-size="10.5" fill="#94A3B8">1.00× (21.4 FPS)</text>
+  <rect x="338" y="132" width="94" height="20" rx="3" fill="#2563EB"/>
+  <text x="385" y="146" text-anchor="middle" class="barW" font-size="9.5">DiT 1</text>
+  <rect x="434" y="154" width="68" height="20" rx="3" fill="#CBD5E1"/>
+  <text x="468" y="168" text-anchor="middle" class="barD" font-size="9.5">VAE 1</text>
 
-  <!-- ROW 2: m1_dual_stream -->
-  <rect x="32" y="162" width="184" height="64" rx="7" fill="#111827" stroke="#273449"/>
-  <text x="44" y="183" class="lane" font-size="12.5">m1_dual_stream</text>
-  <text x="44" y="200" class="mono" font-size="10" fill="#CBD5E1">1 GPU · C0 Immediate</text>
-  <text x="44" y="214" class="mono" font-size="9.5">Shared SM contention</text>
+  <rect x="436" y="132" width="112" height="20" rx="3" fill="#2563EB"/>
+  <text x="492" y="146" text-anchor="middle" class="barW" font-size="9.5">DiT 2</text>
+  <rect x="550" y="154" width="68" height="20" rx="3" fill="#CBD5E1"/>
+  <text x="584" y="168" text-anchor="middle" class="barD" font-size="9.5">VAE 2</text>
 
-  <rect x="230" y="168" width="104" height="23" rx="4" fill="#2563EB"/>
-  <text x="282" y="183" text-anchor="middle" class="barTxt" font-size="10">DiT C0</text>
-  <rect x="335" y="195" width="64" height="23" rx="4" fill="#475569"/>
-  <text x="367" y="210" text-anchor="middle" class="barTxt" font-size="9.5">VAE C0</text>
-  <circle cx="402" cy="206" r="3.8" fill="#E2E8F0"/>
-  <text x="367" y="184" text-anchor="middle" class="mono" font-size="9" fill="#93C5FD">min TTFT</text>
+  <rect x="552" y="132" width="112" height="20" rx="3" fill="#2563EB"/>
+  <text x="608" y="146" text-anchor="middle" class="barW" font-size="9.5">DiT 3</text>
+  <rect x="666" y="154" width="58" height="20" rx="3" fill="#CBD5E1"/>
+  <text x="695" y="168" text-anchor="middle" class="barD" font-size="9.5">VAE 3</text>
 
-  <rect x="406" y="168" width="104" height="23" rx="4" fill="#2563EB"/>
-  <text x="458" y="183" text-anchor="middle" class="barTxt" font-size="10">DiT C1</text>
-  <rect x="511" y="195" width="76" height="23" rx="4" fill="#475569"/>
-  <text x="549" y="210" text-anchor="middle" class="barTxt" font-size="9.5">VAE C1</text>
-  <circle cx="590" cy="206" r="3.8" fill="#E2E8F0"/>
+  <!-- Row 3: Split VAE (2 GPUs) -->
+  <text x="28" y="210" class="h2" font-size="12">Split VAE (2 GPUs)</text>
+  <text x="28" y="225" class="body" font-size="10.5">33.0 FPS (1.55× lossless)</text>
+  <rect x="180" y="192" width="92" height="20" rx="3" fill="#2563EB"/>
+  <text x="226" y="206" text-anchor="middle" class="barW" font-size="9.5">GPU0 DiT 0</text>
+  <rect x="274" y="192" width="92" height="20" rx="3" fill="#2563EB"/>
+  <text x="320" y="206" text-anchor="middle" class="barW" font-size="9.5">GPU0 DiT 1</text>
+  <rect x="368" y="192" width="92" height="20" rx="3" fill="#2563EB"/>
+  <text x="414" y="206" text-anchor="middle" class="barW" font-size="9.5">GPU0 DiT 2</text>
+  <rect x="462" y="192" width="92" height="20" rx="3" fill="#2563EB"/>
+  <text x="508" y="206" text-anchor="middle" class="barW" font-size="9.5">GPU0 DiT 3</text>
 
-  <rect x="514" y="168" width="128" height="23" rx="4" fill="#2563EB" fill-opacity="0.85"/>
-  <text x="578" y="183" text-anchor="middle" class="barTxt" font-size="10">DiT C2 (shared SM)</text>
-  <rect x="643" y="195" width="76" height="23" rx="4" fill="#475569"/>
-  <text x="681" y="210" text-anchor="middle" class="barTxt" font-size="9.5">VAE C2</text>
-  <circle cx="722" cy="206" r="3.8" fill="#E2E8F0"/>
+  <rect x="274" y="214" width="60" height="20" rx="3" fill="#CBD5E1"/>
+  <text x="304" y="228" text-anchor="middle" class="barD" font-size="9.5">GPU1 0</text>
+  <rect x="368" y="214" width="60" height="20" rx="3" fill="#CBD5E1"/>
+  <text x="398" y="228" text-anchor="middle" class="barD" font-size="9.5">GPU1 1</text>
+  <rect x="462" y="214" width="60" height="20" rx="3" fill="#CBD5E1"/>
+  <text x="492" y="228" text-anchor="middle" class="barD" font-size="9.5">GPU1 2</text>
+  <rect x="556" y="214" width="60" height="20" rx="3" fill="#CBD5E1"/>
+  <text x="586" y="228" text-anchor="middle" class="barD" font-size="9.5">GPU1 3</text>
 
-  <rect x="646" y="168" width="128" height="23" rx="4" fill="#2563EB" fill-opacity="0.85"/>
-  <text x="710" y="183" text-anchor="middle" class="barTxt" font-size="10">DiT C3</text>
-  <rect x="775" y="195" width="64" height="23" rx="4" fill="#475569"/>
-  <text x="807" y="210" text-anchor="middle" class="barTxt" font-size="9.5">VAE C3</text>
-  <circle cx="842" cy="206" r="3.8" fill="#E2E8F0"/>
+  <!-- Row 4: Tiny VAE -->
+  <text x="28" y="266" class="h2" font-size="12">Tiny VAE (1 GPU)</text>
+  <text x="28" y="281" class="body" font-size="10.5">58.8 FPS (2.75×)</text>
+  <rect x="180" y="254" width="52" height="26" rx="4" fill="#2563EB"/>
+  <text x="206" y="271" text-anchor="middle" class="barW" font-size="10">0</text>
+  <rect x="233" y="254" width="9" height="26" rx="2" fill="#93C5FD"/>
 
-  <text x="858" y="198" class="mono" font-size="10.5" fill="#CBD5E1">1.07× (22.9 FPS)</text>
+  <rect x="246" y="254" width="52" height="26" rx="4" fill="#2563EB"/>
+  <text x="272" y="271" text-anchor="middle" class="barW" font-size="10">1</text>
+  <rect x="299" y="254" width="9" height="26" rx="2" fill="#93C5FD"/>
 
-  <!-- ROW 3: m1_disagg_vae -->
-  <rect x="32" y="244" width="184" height="64" rx="7" fill="#172554" fill-opacity="0.35" stroke="#2563EB" stroke-opacity="0.75"/>
-  <text x="44" y="265" class="lane" font-size="12.5" fill="#DBEAFE">m1_disagg_vae</text>
-  <text x="44" y="282" class="mono" font-size="10" fill="#93C5FD">2 GPUs · Zero Contention</text>
-  <text x="44" y="296" class="mono" font-size="9.5">GPU0 DiT ‖ GPU1 VAE</text>
+  <rect x="312" y="254" width="52" height="26" rx="4" fill="#2563EB"/>
+  <text x="338" y="271" text-anchor="middle" class="barW" font-size="10">2</text>
+  <rect x="365" y="254" width="9" height="26" rx="2" fill="#93C5FD"/>
 
-  <rect x="230" y="250" width="102" height="23" rx="4" fill="#3B82F6"/>
-  <text x="281" y="265" text-anchor="middle" class="barTxt" font-size="10">GPU0 DiT C0</text>
-  <rect x="334" y="250" width="102" height="23" rx="4" fill="#3B82F6"/>
-  <text x="385" y="265" text-anchor="middle" class="barTxt" font-size="10">GPU0 DiT C1</text>
-  <rect x="438" y="250" width="102" height="23" rx="4" fill="#3B82F6"/>
-  <text x="489" y="265" text-anchor="middle" class="barTxt" font-size="10">GPU0 DiT C2</text>
-  <rect x="542" y="250" width="102" height="23" rx="4" fill="#3B82F6"/>
-  <text x="593" y="265" text-anchor="middle" class="barTxt" font-size="10">GPU0 DiT C3</text>
-
-  <rect x="334" y="277" width="66" height="23" rx="4" fill="#64748B"/>
-  <text x="367" y="292" text-anchor="middle" class="barTxt" font-size="9.5">GPU1 C0</text>
-  <circle cx="403" cy="288" r="3.8" fill="#E2E8F0"/>
-
-  <rect x="438" y="277" width="66" height="23" rx="4" fill="#64748B"/>
-  <text x="471" y="292" text-anchor="middle" class="barTxt" font-size="9.5">GPU1 C1</text>
-  <circle cx="507" cy="288" r="3.8" fill="#E2E8F0"/>
-
-  <rect x="542" y="277" width="66" height="23" rx="4" fill="#64748B"/>
-  <text x="575" y="292" text-anchor="middle" class="barTxt" font-size="9.5">GPU1 C2</text>
-  <circle cx="611" cy="288" r="3.8" fill="#E2E8F0"/>
-
-  <rect x="646" y="277" width="66" height="23" rx="4" fill="#64748B"/>
-  <text x="679" y="292" text-anchor="middle" class="barTxt" font-size="9.5">GPU1 C3</text>
-  <circle cx="715" cy="288" r="3.8" fill="#E2E8F0"/>
-
-  <text x="732" y="280" class="mono" font-size="11" fill="#93C5FD" font-weight="600">1.55×–1.57× (33.0 FPS · 99 dB)</text>
-
-  <!-- ROW 4: m1_tiny_vae -->
-  <rect x="32" y="326" width="184" height="54" rx="7" fill="#111827" stroke="#60A5FA" stroke-opacity="0.7"/>
-  <text x="44" y="348" class="lane" font-size="12.5" fill="#F1F5F9">m1_tiny_vae (1 GPU)</text>
-  <text x="44" y="366" class="mono" font-size="10" fill="#93C5FD">TAEW22 ≈ 20ms decode</text>
-
-  <rect x="230" y="336" width="56" height="32" rx="4" fill="#3B82F6"/>
-  <text x="258" y="356" text-anchor="middle" class="barTxt" font-size="10">C0</text>
-  <rect x="287" y="336" width="10" height="32" rx="2" fill="#93C5FD"/>
-  <circle cx="300" cy="352" r="3.5" fill="#E2E8F0"/>
-
-  <rect x="304" y="336" width="56" height="32" rx="4" fill="#3B82F6"/>
-  <text x="332" y="356" text-anchor="middle" class="barTxt" font-size="10">C1</text>
-  <rect x="361" y="336" width="10" height="32" rx="2" fill="#93C5FD"/>
-  <circle cx="374" cy="352" r="3.5" fill="#E2E8F0"/>
-
-  <rect x="378" y="336" width="56" height="32" rx="4" fill="#3B82F6"/>
-  <text x="406" y="356" text-anchor="middle" class="barTxt" font-size="10">C2</text>
-  <rect x="435" y="336" width="10" height="32" rx="2" fill="#93C5FD"/>
-  <circle cx="448" cy="352" r="3.5" fill="#E2E8F0"/>
-
-  <rect x="452" y="336" width="56" height="32" rx="4" fill="#3B82F6"/>
-  <text x="480" y="356" text-anchor="middle" class="barTxt" font-size="10">C3</text>
-  <rect x="509" y="336" width="10" height="32" rx="2" fill="#93C5FD"/>
-  <circle cx="522" cy="352" r="3.5" fill="#E2E8F0"/>
-
-  <text x="538" y="356" class="mono" font-size="11" fill="#F1F5F9" font-weight="700">2.75× (58.8 FPS @ 480p · 23.3 FPS @ 720p)</text>
+  <rect x="378" y="254" width="52" height="26" rx="4" fill="#2563EB"/>
+  <text x="404" y="271" text-anchor="middle" class="barW" font-size="10">3</text>
+  <rect x="431" y="254" width="9" height="26" rx="2" fill="#93C5FD"/>
 </svg>

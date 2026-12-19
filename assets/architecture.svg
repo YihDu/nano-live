@@ -1,158 +1,93 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 600" width="1120" height="600" role="img" aria-label="nano-live Streaming Video Inference Engine Architecture">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" role="img" aria-label="nano-live Architecture">
   <defs>
-    <marker id="arrowMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#64748B"/>
-    </marker>
-    <marker id="arrowAccent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#60A5FA"/>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
     </marker>
     <style>
-      .title { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 700; fill: #F1F5F9; }
-      .sub { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 400; fill: #94A3B8; }
-      .label { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 600; fill: #E2E8F0; }
-      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #94A3B8; }
-      .mono-hi { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #E2E8F0; }
-      .tag { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-weight: 600; letter-spacing: 0.04em; }
+      .h1 { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 600; fill: #0F172A; }
+      .h2 { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 600; fill: #1E293B; }
+      .body { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 400; fill: #475569; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #334155; }
+      .cap { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 500; fill: #64748B; }
     </style>
   </defs>
 
-  <!-- Outer Canvas: Matte Deep Slate -->
-  <rect x="0" y="0" width="1120" height="600" rx="14" fill="#0B0F17" stroke="#1E293B" stroke-width="1.2"/>
+  <!-- Clean white paper canvas -->
+  <rect x="0" y="0" width="960" height="360" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
 
-  <!-- Header -->
-  <text x="32" y="42" class="title" font-size="20">nano-live · Glass-Box Streaming Video Inference Architecture</text>
-  <text x="32" y="63" class="sub" font-size="12.5">2,966 LOC Pure PyTorch + Triton · Zero Hot-Path Host Syncs · Static Rolling KV Arena · Disaggregated Stream-VAE</text>
+  <text x="28" y="36" class="h1" font-size="16">nano-live Overview</text>
+  <text x="28" y="55" class="body" font-size="12">Chunk-by-chunk streaming video generation with fixed-memory KV cache and overlapped VAE decoding</text>
 
-  <!-- Top Right Metric Pills (Monochrome + Single Accent) -->
-  <rect x="768" y="24" width="104" height="26" rx="6" fill="#111827" stroke="#273449"/>
-  <text x="820" y="41" text-anchor="middle" class="tag" font-size="10.5" fill="#CBD5E1">0.00 MiB Drift</text>
-  <rect x="880" y="24" width="98" height="26" rx="6" fill="#111827" stroke="#273449"/>
-  <text x="929" y="41" text-anchor="middle" class="tag" font-size="10.5" fill="#CBD5E1">CUDA Graphs</text>
-  <rect x="986" y="24" width="102" height="26" rx="6" fill="#172554" fill-opacity="0.55" stroke="#2563EB"/>
-  <text x="1037" y="41" text-anchor="middle" class="tag" font-size="10.5" fill="#93C5FD">Wan 2.1 / 2.2</text>
+  <!-- Column 1: Input & Control -->
+  <rect x="28" y="80" width="190" height="248" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="44" y="106" class="cap" font-size="11">INPUT &amp; SCHEDULING</text>
 
-  <!-- ==================== LANE 1: CONTROL & SESSION PLANE ==================== -->
-  <rect x="32" y="88" width="248" height="482" rx="10" fill="#111827" stroke="#1F2937" stroke-width="1"/>
-  <text x="48" y="112" class="tag" font-size="10.5" fill="#60A5FA">01 · CONTROL &amp; SESSION</text>
+  <rect x="44" y="122" width="158" height="62" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="56" y="144" class="h2" font-size="12.5">Live Controls</text>
+  <text x="56" y="162" class="body" font-size="11">Prompt switch, camera,</text>
+  <text x="56" y="176" class="body" font-size="11">and action updates</text>
 
-  <rect x="48" y="128" width="216" height="88" rx="7" fill="#161F30" stroke="#273449"/>
-  <text x="62" y="150" class="label" font-size="12.5">ControlQueue (Thread-Safe)</text>
-  <text x="62" y="169" class="mono" font-size="10.5">• Live Prompt Switch</text>
-  <text x="62" y="185" class="mono" font-size="10.5">• Camera Pose / Action</text>
-  <text x="62" y="201" class="mono" font-size="10.5">• DROP_STALE Preemption</text>
+  <line x1="123" y1="184" x2="123" y2="206" stroke="#475569" stroke-width="1.3" marker-end="url(#arr)"/>
 
-  <line x1="156" y1="216" x2="156" y2="240" stroke="#64748B" stroke-width="1.4" marker-end="url(#arrowMuted)"/>
+  <rect x="44" y="210" width="158" height="102" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="56" y="232" class="h2" font-size="12.5">Chunk Scheduler</text>
+  <text x="56" y="251" class="body" font-size="11">• Block-causal (1 chunk)</text>
+  <text x="56" y="268" class="body" font-size="11">• Rolling FIFO (4 chunks)</text>
+  <text x="56" y="285" class="body" font-size="11">• Cross-attn refresh on</text>
+  <text x="56" y="299" class="body" font-size="11">  prompt change</text>
 
-  <rect x="48" y="244" width="216" height="102" rx="7" fill="#161F30" stroke="#273449"/>
-  <text x="62" y="266" class="label" font-size="12.5">StreamSession + fork()</text>
-  <text x="62" y="285" class="mono" font-size="10.5">• StreamStatePool (KV+XAttn)</text>
-  <text x="62" y="301" class="mono" font-size="10.5">• VAEStreamState (32 slots)</text>
-  <text x="62" y="317" class="mono" font-size="10.5">• Event-ID Action Tracking</text>
-  <text x="62" y="333" class="mono" font-size="10.5">• Zero-Leak Deep Forking</text>
+  <!-- Arrow 1->2 -->
+  <line x1="218" y1="172" x2="250" y2="172" stroke="#475569" stroke-width="1.4" marker-end="url(#arr)"/>
 
-  <line x1="156" y1="346" x2="156" y2="370" stroke="#64748B" stroke-width="1.4" marker-end="url(#arrowMuted)"/>
+  <!-- Column 2: DiT + Static KV Cache (GPU 0) -->
+  <rect x="254" y="80" width="430" height="248" rx="8" fill="#F8FAFC" stroke="#94A3B8"/>
+  <text x="270" y="106" class="cap" font-size="11">DENOISING (GPU 0)</text>
 
-  <rect x="48" y="374" width="216" height="100" rx="7" fill="#161F30" stroke="#334155"/>
-  <text x="62" y="396" class="label" font-size="12.5">Pluggable Scheduler</text>
-  <rect x="60" y="408" width="192" height="24" rx="4" fill="#0B0F17" stroke="#2563EB" stroke-opacity="0.7"/>
-  <text x="70" y="424" class="mono-hi" font-size="10.5">BlockCausal (M=1, min A2F)</text>
-  <rect x="60" y="438" width="192" height="24" rx="4" fill="#0B0F17" stroke="#273449"/>
-  <text x="70" y="454" class="mono" font-size="10.5">RollingFIFO (M=K, 1 step/tick)</text>
-
-  <rect x="48" y="490" width="216" height="64" rx="7" fill="#0F172A" stroke="#273449" stroke-dasharray="4 3"/>
-  <text x="62" y="510" class="label" font-size="11.5" fill="#CBD5E1">KV-Recache on Prompt Switch</text>
-  <text x="62" y="527" class="mono" font-size="10">Re-projects Cross-Attn K/V +</text>
-  <text x="62" y="541" class="mono" font-size="10">preserves Sink anchors in-place</text>
-
-  <!-- ==================== LANE 2: GPU 0 DIT HOT PATH & KV SLAB ==================== -->
-  <rect x="306" y="88" width="484" height="482" rx="10" fill="#111827" stroke="#2563EB" stroke-opacity="0.55" stroke-width="1.1"/>
-  <text x="322" y="112" class="tag" font-size="10.5" fill="#60A5FA">02 · GPU 0 · DIT HOT PATH (ZERO PYTHON SYNC)</text>
-
-  <!-- Connector 1->2 -->
-  <line x1="264" y1="424" x2="318" y2="210" stroke="#60A5FA" stroke-width="1.5" marker-end="url(#arrowAccent)"/>
-
-  <!-- Dual-Variant CUDA Graph Runner -->
-  <rect x="322" y="128" width="452" height="190" rx="8" fill="#161F30" stroke="#334155"/>
-  <text x="338" y="151" class="label" font-size="13.5">Dual-Variant CUDAGraphRunner</text>
-  <text x="582" y="151" class="mono" font-size="10.5" fill="#93C5FD">set_sync_debug_mode("error") ✓</text>
-
-  <rect x="338" y="165" width="204" height="46" rx="5" fill="#0B0F17" stroke="#2563EB" stroke-opacity="0.7"/>
-  <text x="350" y="184" class="tag" font-size="10.5" fill="#93C5FD">Graph A · Denoise (commit=0)</text>
-  <text x="350" y="201" class="mono" font-size="10">Steps t₁…tₖ · reads KV slab only</text>
-
-  <rect x="554" y="165" width="204" height="46" rx="5" fill="#0B0F17" stroke="#273449"/>
-  <text x="566" y="184" class="tag" font-size="10.5" fill="#E2E8F0">Graph B · Commit (commit=1)</text>
-  <text x="566" y="201" class="mono" font-size="10">Clean pass · skip_head + scatter</text>
-
-  <rect x="338" y="223" width="420" height="82" rx="6" fill="#0B0F17" stroke="#1F2937"/>
-  <text x="350" y="243" class="label" font-size="12">CausalWanDiT (Wan2.1-1.3B / Wan2.2-5B · strict=True)</text>
-  <text x="350" y="261" class="mono" font-size="10.5">• PackedQKVLinear + 2-Kernel Triton W8A8 FP8 (_scaled_mm)</text>
-  <text x="350" y="277" class="mono" font-size="10.5">• Static-Shape Masked SDPA (Graph-safe GPU valid_slots_mask)</text>
-  <text x="350" y="293" class="mono" font-size="10.5">• FP32 Protected: RMSNorm · AdaLN Modulation · Time Emb · Head</text>
+  <!-- DiT Box -->
+  <rect x="270" y="122" width="398" height="84" rx="6" fill="#EFF6FF" stroke="#93C5FD"/>
+  <text x="284" y="144" class="h2" font-size="13">Causal Wan DiT (Wan2.1-1.3B / Wan2.2-5B)</text>
+  <text x="284" y="164" class="body" font-size="11.5">• Two captured CUDA graphs: denoise steps + clean KV write</text>
+  <text x="284" y="182" class="body" font-size="11.5">• Optional 2-kernel Triton FP8 linear layers (norms stay FP32)</text>
+  <text x="284" y="198" class="body" font-size="11.5">• No host-device sync inside the denoising loop</text>
 
   <!-- Arrows DiT <-> KV -->
-  <line x1="454" y1="318" x2="454" y2="346" stroke="#60A5FA" stroke-width="1.5" marker-end="url(#arrowAccent)"/>
-  <line x1="628" y1="346" x2="628" y2="318" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrowMuted)"/>
-  <text x="462" y="336" class="mono" font-size="10" fill="#93C5FD">Triton scatter_kv</text>
-  <text x="636" y="336" class="mono" font-size="10">Zero-copy K/V read</text>
+  <line x1="395" y1="206" x2="395" y2="230" stroke="#475569" stroke-width="1.3" marker-end="url(#arr)"/>
+  <line x1="535" y1="230" x2="535" y2="206" stroke="#475569" stroke-width="1.3" marker-end="url(#arr)"/>
+  <text x="403" y="222" class="cap" font-size="10">write chunk</text>
+  <text x="543" y="222" class="cap" font-size="10">attend history</text>
 
-  <!-- Static Rolling KV Cache Slab -->
-  <rect x="322" y="350" width="452" height="204" rx="8" fill="#161F30" stroke="#334155"/>
-  <text x="338" y="373" class="label" font-size="13.5">StaticRollingKVCache Slab</text>
-  <text x="530" y="373" class="mono" font-size="10.5">[2, B, S_sink + S_win + S_tail, H, D]</text>
+  <!-- Static KV Cache Box -->
+  <rect x="270" y="234" width="398" height="78" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="284" y="254" class="h2" font-size="12">Fixed-Size Rolling KV Cache</text>
+  <text x="478" y="254" class="cap" font-size="10.5">O(1) RoPE phase rewind</text>
 
-  <!-- Slab Partition (Clean Tonal Hierarchy) -->
-  <rect x="338" y="388" width="96" height="48" rx="5" fill="#172554" fill-opacity="0.7" stroke="#3B82F6"/>
-  <text x="386" y="409" text-anchor="middle" class="tag" font-size="11" fill="#DBEAFE">SINK</text>
-  <text x="386" y="425" text-anchor="middle" class="mono" font-size="9.5" fill="#93C5FD">Pinned [0..S)</text>
+  <rect x="284" y="266" width="84" height="32" rx="4" fill="#DBEAFE" stroke="#60A5FA"/>
+  <text x="326" y="286" text-anchor="middle" class="mono" font-size="11" font-weight="600">Sink</text>
 
-  <rect x="440" y="388" width="218" height="48" rx="5" fill="#0B0F17" stroke="#475569"/>
-  <text x="549" y="409" text-anchor="middle" class="tag" font-size="11" fill="#E2E8F0">RING BUFFER (Rolling Window)</text>
-  <text x="549" y="425" text-anchor="middle" class="mono" font-size="9.5">Fixed Ptr · Ring Wrap · Zero Realloc</text>
+  <rect x="374" y="266" width="204" height="32" rx="4" fill="#F1F5F9" stroke="#94A3B8"/>
+  <text x="476" y="286" text-anchor="middle" class="mono" font-size="11">Rolling Window (Ring)</text>
 
-  <rect x="664" y="388" width="94" height="48" rx="5" fill="#0F172A" stroke="#64748B" stroke-dasharray="4 2"/>
-  <text x="711" y="409" text-anchor="middle" class="tag" font-size="11" fill="#CBD5E1">TAIL</text>
-  <text x="711" y="425" text-anchor="middle" class="mono" font-size="9.5">Active Chunk</text>
+  <rect x="584" y="266" width="70" height="32" rx="4" fill="#FFFFFF" stroke="#64748B" stroke-dasharray="3 2"/>
+  <text x="619" y="286" text-anchor="middle" class="mono" font-size="11">Active</text>
 
-  <rect x="338" y="448" width="420" height="92" rx="6" fill="#0B0F17" stroke="#1F2937"/>
-  <text x="352" y="468" class="label" font-size="12" fill="#E2E8F0">O(1) Infinite-Horizon RoPE Rewind (Zero Re-Forward)</text>
-  <text x="352" y="488" class="mono-hi" font-size="11" fill="#93C5FD">K_ring ← K_ring · exp(-i · θ_t · Δ)   [spatial H/W untouched]</text>
-  <text x="352" y="508" class="mono" font-size="10">• POST_ROPE_REWIND: phase-shift ring keys only, SINK stays anchored</text>
-  <text x="352" y="524" class="mono" font-size="10">• PRE_ROPE_RELATIVISTIC: cache unrotated K, apply live relative RoPE</text>
+  <!-- Arrow 2->3 -->
+  <line x1="684" y1="164" x2="716" y2="164" stroke="#475569" stroke-width="1.4" marker-end="url(#arr)"/>
+  <text x="687" y="155" class="cap" font-size="10">latent</text>
 
-  <!-- ==================== LANE 3: STREAMING VAE & OUTPUT ==================== -->
-  <rect x="816" y="88" width="272" height="482" rx="10" fill="#111827" stroke="#1F2937" stroke-width="1"/>
-  <text x="832" y="112" class="tag" font-size="10.5" fill="#60A5FA">03 · ASYNC STREAM-VAE</text>
+  <!-- Column 3: Streaming VAE & Output -->
+  <rect x="720" y="80" width="212" height="248" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="736" y="106" class="cap" font-size="11">STREAMING DECODE</text>
 
-  <!-- Connector 2->3 -->
-  <line x1="774" y1="220" x2="828" y2="220" stroke="#60A5FA" stroke-width="1.6" marker-end="url(#arrowAccent)"/>
-  <text x="780" y="210" class="mono" font-size="9.5" fill="#93C5FD">z_clean</text>
+  <rect x="736" y="122" width="180" height="114" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="748" y="144" class="h2" font-size="12.5">Overlapped VAE</text>
+  <text x="748" y="164" class="body" font-size="11">• 1 GPU: separate stream</text>
+  <text x="748" y="182" class="body" font-size="11">• 2 GPUs: split to GPU 1</text>
+  <text x="748" y="200" class="body" font-size="11">• Backends: Wan 3D VAE</text>
+  <text x="748" y="216" class="body" font-size="11">  or Tiny VAE (TAEW22)</text>
 
-  <rect x="832" y="128" width="240" height="102" rx="7" fill="#161F30" stroke="#273449"/>
-  <text x="846" y="150" class="label" font-size="12.5">Mode A · DualStream (1 GPU)</text>
-  <text x="846" y="169" class="mono" font-size="10.5">• Dedicated VAE CUDA Stream</text>
-  <text x="846" y="185" class="mono" font-size="10.5">• record_stream() Lifetime Guard</text>
-  <text x="846" y="201" class="mono" font-size="10.5">• Double-Buffered Pinned D2H</text>
-  <text x="846" y="217" class="mono" font-size="10.5">• Chunk 0 Immediate Emit</text>
+  <line x1="826" y1="236" x2="826" y2="256" stroke="#475569" stroke-width="1.3" marker-end="url(#arr)"/>
 
-  <rect x="832" y="244" width="240" height="108" rx="7" fill="#172554" fill-opacity="0.38" stroke="#3B82F6" stroke-opacity="0.75"/>
-  <text x="846" y="266" class="label" font-size="12.5" fill="#DBEAFE">Mode B · Disaggregated (GPU 1)</text>
-  <text x="846" y="285" class="mono" font-size="10.5">• Dedicated GPU 1 VAE Worker</text>
-  <text x="846" y="301" class="mono" font-size="10.5">• Zero-Leak POSIX SHM / P2P</text>
-  <text x="846" y="317" class="mono" font-size="10.5">• Zero DiT-VAE SM Contention</text>
-  <text x="846" y="333" class="mono-hi" font-size="10.5" fill="#93C5FD">• 1.48×–1.57× · -11.5 GiB GPU0</text>
-
-  <rect x="832" y="366" width="240" height="80" rx="7" fill="#161F30" stroke="#273449"/>
-  <text x="846" y="387" class="label" font-size="12">Streaming VAE Backends</text>
-  <text x="846" y="405" class="mono" font-size="10">• Causal3D (Wan2.1 16c / 2.2 48c)</text>
-  <text x="846" y="420" class="mono" font-size="10">  32-slot temporal Conv3d cache</text>
-  <text x="846" y="436" class="mono-hi" font-size="10">• TinyVAE (TAEHV / taew2_2.pth)</text>
-
-  <line x1="952" y1="446" x2="952" y2="472" stroke="#64748B" stroke-width="1.4" marker-end="url(#arrowMuted)"/>
-
-  <rect x="832" y="476" width="240" height="78" rx="7" fill="#0F172A" stroke="#334155"/>
-  <text x="846" y="497" class="label" font-size="12.5">PacingBuffer &amp; Stream Out</text>
-  <text x="846" y="516" class="mono" font-size="10.5">• 6-Metric SLO Telemetry</text>
-  <text x="846" y="531" class="mono" font-size="10.5">• MP4 Pipe / WebSocket Live UI</text>
-  <text x="846" y="546" class="mono" font-size="10.5">• 24× P99 Frame Jitter Cut</text>
+  <rect x="736" y="260" width="180" height="52" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="748" y="281" class="h2" font-size="12.5">Video Stream Out</text>
+  <text x="748" y="299" class="body" font-size="11">MP4 pipe or WebSocket</text>
 </svg>
