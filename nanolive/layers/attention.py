@@ -1,4 +1,4 @@
-"""Norms, 3D Wan RoPE, causal rolling self-attention, and cached cross-attention."""
+"""Norms, 3D Wan RoPE, CUDA-Graph-safe rolling self-attention, and cached cross-attention."""
 
 from __future__ import annotations
 
@@ -27,7 +27,6 @@ class WanRMSNorm(nn.Module):
 
     def __init__(self, dim: int, eps: float = 1e-6) -> None:
         super().__init__()
-        self.dim = dim
         self.eps = eps
         self.weight = nn.Parameter(torch.ones(dim))
 
@@ -61,11 +60,7 @@ def _rope_1d_freqs(max_seq_len: int, dim: int, theta: float = 10000.0) -> torch.
 def precompute_wan_rope_freqs(
     max_seq_len: int, head_dim: int, theta: float = 10000.0
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Return factorized ``(freqs_t, freqs_h, freqs_w)`` complex128 tables.
-
-    Channel split matches official Wan: ``c = head_dim // 2``,
-    ``c_h = c_w = c // 3``, ``c_t = c - 2 * (c // 3)``.
-    """
+    """Return factorized ``(freqs_t, freqs_h, freqs_w)`` complex128 tables."""
     c = head_dim // 2
     c_hw = c // 3
     c_t = c - 2 * c_hw
@@ -82,14 +77,7 @@ def apply_wan_rope_3d(
     freqs_thw: tuple[torch.Tensor, torch.Tensor, torch.Tensor],
     frame_indices: torch.Tensor,
 ) -> torch.Tensor:
-    """Zero-sync 3D Wan RoPE supporting arbitrary per-batch ``frame_indices``.
-
-    Args:
-        x: ``[B, L, H, D]`` where ``L == F * H_p * W_p``.
-        grid_thw: ``(F, H_p, W_p)``.
-        freqs_thw: ``(freqs_t, freqs_h, freqs_w)`` complex128 tables on ``x.device``.
-        frame_indices: ``[B, F]`` int64 logical frame indices (no host sync).
-    """
+    """Zero-sync 3D Wan RoPE supporting arbitrary per-batch ``frame_indices``."""
     b, seq_len, n_heads, head_dim = x.shape
     f, h_p, w_p = grid_thw
     if seq_len != f * h_p * w_p:
@@ -106,35 +94,48 @@ def apply_wan_rope_3d(
     return out.to(x.dtype)
 
 
-def _sdpa_chunk_attention(
+def _sdpa_static_attention(
     q: torch.Tensor,
     k: torch.Tensor,
     v: torch.Tensor,
     meta: StepMeta,
+    use_kv_mask: bool,
 ) -> torch.Tensor:
-    """Exact SDPA attention over ``[B, L_q, H, D]`` and ``[B, L_kv, H, D]``."""
+    """CUDA-Graph-safe SDPA over full static ``k, v: [B, L_buf, H, D]`` using GPU masks."""
     q_t = q.transpose(1, 2)  # [B, H, L_q, D]
-    k_t = k.transpose(1, 2)  # [B, H, L_kv, D]
+    k_t = k.transpose(1, 2)  # [B, H, L_buf, D]
     v_t = v.transpose(1, 2)
 
+    l_q = q.shape[1]
+    l_buf = k.shape[1]
+    k_pos = torch.arange(l_buf, dtype=torch.int32, device=q.device)  # [L_buf]
+
     attn_mask: torch.Tensor | None = None
+    if use_kv_mask:
+        # Static-shape GPU boolean mask: [B, 1, 1, L_buf] (never slices by Python int).
+        valid_mask = k_pos.unsqueeze(0) < meta.attn_seqlens.unsqueeze(1)  # [B, L_buf]
+        attn_mask = valid_mask[:, None, None, :]
+
     if meta.num_active_chunks > 1:
-        # Block-causal mask across M in-flight chunks (Rolling-FIFO).
-        l_q = q.shape[1]
-        l_kv = k.shape[1]
         c_tok = meta.chunk_tokens
-        hist = l_kv - l_q
-        q_chunk = torch.arange(l_q, device=q.device) // c_tok  # [L_q]
-        k_pos = torch.arange(l_kv, device=q.device)
-        k_chunk = torch.where(k_pos < hist, -1, (k_pos - hist) // c_tok)  # [L_kv]
-        attn_mask = (k_chunk.unsqueeze(0) <= q_chunk.unsqueeze(1)).unsqueeze(0).unsqueeze(0)
+        q_chunk = torch.arange(l_q, dtype=torch.int32, device=q.device) // c_tok  # [L_q]
+        hist = meta.valid_hist_gpu.unsqueeze(1) if use_kv_mask else torch.zeros(
+            (q.shape[0], 1), dtype=torch.int32, device=q.device
+        )
+        # Active window starts at write_offset (or 0 when no KV cache is attached).
+        active_start = meta.write_offset.unsqueeze(1) if use_kv_mask else hist
+        k_rel = k_pos.unsqueeze(0) - active_start  # [B, L_buf]
+        in_active = (k_rel >= 0) & (k_rel < l_q)
+        k_chunk = torch.where(in_active, k_rel // c_tok, -1)  # [B, L_buf]
+        causal_mask = (k_chunk.unsqueeze(1) <= q_chunk.view(1, l_q, 1)).unsqueeze(1)  # [B, 1, L_q, L_buf]
+        attn_mask = causal_mask if attn_mask is None else (attn_mask & causal_mask)
 
     out = F.scaled_dot_product_attention(q_t, k_t, v_t, attn_mask=attn_mask)
     return out.transpose(1, 2).contiguous()
 
 
 class CausalSelfAttention(nn.Module):
-    """Stateless Wan causal self-attention with PackedQKV and external KV cache."""
+    """Stateless Wan causal self-attention with PackedQKV and static-shape KV masking."""
 
     def __init__(self, dim: int, num_heads: int, qk_norm: bool = True, eps: float = 1e-6) -> None:
         super().__init__()
@@ -163,23 +164,24 @@ class CausalSelfAttention(nn.Module):
         if kv_layer is None:
             q_rot = apply_wan_rope_3d(q, meta.grid_thw, freqs_thw, meta.frame_indices)
             k_rot = apply_wan_rope_3d(k, meta.grid_thw, freqs_thw, meta.frame_indices)
-            out = _sdpa_chunk_attention(q_rot, k_rot, v, meta)
+            out = _sdpa_static_attention(q_rot, k_rot, v, meta, use_kv_mask=False)
             return self.o(out.reshape(b, l_q, self.dim))
 
         if rope_policy == RoPEPolicy.PRE_ROPE_RELATIVISTIC:
             if meta.write_kv:
                 scatter_kv_chunk(kv_layer.kv_buf, k, v, meta.write_offset)
-            valid_len = meta.attn_len_int
-            k_all_raw = kv_layer.kv_buf[0, :, :valid_len]
-            v_all = kv_layer.kv_buf[1, :, :valid_len]
-            f_valid = valid_len // (meta.grid_thw[1] * meta.grid_thw[2])
-            rel_idx = kv_layer.slot_rel_frames[:, :f_valid]
-            k_all = apply_wan_rope_3d(k_all_raw, (f_valid, meta.grid_thw[1], meta.grid_thw[2]), freqs_thw, rel_idx)
+            # Rotate full static buffer using GPU slot_rel_frames (zero Python length slicing).
+            f_total = kv_layer.slot_rel_frames.shape[1]
+            k_all = apply_wan_rope_3d(
+                kv_layer.kv_buf[0],
+                (f_total, meta.grid_thw[1], meta.grid_thw[2]),
+                freqs_thw,
+                kv_layer.slot_rel_frames,
+            )
             q_rot = apply_wan_rope_3d(q, meta.grid_thw, freqs_thw, meta.frame_indices)
-            out = _sdpa_chunk_attention(q_rot, k_all, v_all, meta)
+            out = _sdpa_static_attention(q_rot, k_all, kv_layer.kv_buf[1], meta, use_kv_mask=True)
             return self.o(out.reshape(b, l_q, self.dim))
 
-        # POST_ROPE_REWIND or MONOTONIC_ABSOLUTE: rotate Q/K before zero-copy scatter.
         q_rot = apply_wan_rope_3d(q, meta.grid_thw, freqs_thw, meta.frame_indices)
         k_rot = apply_wan_rope_3d(k, meta.grid_thw, freqs_thw, meta.frame_indices)
         if meta.write_kv:
@@ -200,12 +202,8 @@ class CausalSelfAttention(nn.Module):
                 causal=False,
             )
         else:
-            valid_len = meta.attn_len_int
-            out = _sdpa_chunk_attention(
-                q_rot,
-                kv_layer.kv_buf[0, :, :valid_len],
-                kv_layer.kv_buf[1, :, :valid_len],
-                meta,
+            out = _sdpa_static_attention(
+                q_rot, kv_layer.kv_buf[0], kv_layer.kv_buf[1], meta, use_kv_mask=True
             )
         return self.o(out.reshape(b, l_q, self.dim))
 

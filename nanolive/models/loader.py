@@ -1,4 +1,4 @@
-"""Zero-diffusers direct checkpoint loader with automatic QKV packing."""
+"""Zero-diffusers direct checkpoint loader with QKV packing and VAE key remapping."""
 
 from __future__ import annotations
 
@@ -8,17 +8,24 @@ from pathlib import Path
 from safetensors.torch import load_file as load_safetensors
 import torch
 
-from nanolive.config import WanConfig
+from nanolive.config import VAEConfig, WanConfig
+from nanolive.models.stream_vae import StreamingCausalVAEDecoder
 from nanolive.models.wan_dit import CausalWanDiT
 
-_KNOWN_PREFIXES = ("model.", "diffusion_model.", "generator.", "backbone.")
+_KNOWN_PREFIXES = ("module.", "model.", "diffusion_model.", "generator.", "backbone.")
 
 
 def _strip_prefix(key: str) -> str:
-    for prefix in _KNOWN_PREFIXES:
-        if key.startswith(prefix):
-            return key[len(prefix) :]
-    return key
+    k = key.replace("_fsdp_wrapped_module.", "")
+    changed = True
+    while changed:
+        changed = False
+        for prefix in _KNOWN_PREFIXES:
+            if k.startswith(prefix):
+                k = k[len(prefix) :]
+                changed = True
+                break
+    return k
 
 
 def load_raw_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
@@ -51,7 +58,9 @@ def load_raw_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
 
     payload = torch.load(str(p), map_location="cpu", weights_only=True)
     if isinstance(payload, dict):
-        for wrapper_key in ("generator_ema", "generator", "state_dict", "model", "backbone"):
+        for wrapper_key in (
+            "generator_ema", "ema", "generator", "state_dict", "model_state_dict", "model", "backbone"
+        ):
             if wrapper_key in payload and isinstance(payload[wrapper_key], dict):
                 return payload[wrapper_key]
         return payload
@@ -64,7 +73,6 @@ def pack_wan_state_dict(raw_state: dict[str, torch.Tensor]) -> dict[str, torch.T
     out: dict[str, torch.Tensor] = {}
     consumed: set[str] = set()
 
-    # Detect block indices with separate self_attn.{q,k,v} projections.
     block_indices: set[int] = set()
     for key in cleaned:
         parts = key.split(".")
@@ -87,6 +95,48 @@ def pack_wan_state_dict(raw_state: dict[str, torch.Tensor]) -> dict[str, torch.T
     for key, tensor in cleaned.items():
         if key not in consumed:
             out[key] = tensor
+    return out
+
+
+def remap_vae_decoder_state_dict(
+    raw_state: dict[str, torch.Tensor], config: VAEConfig
+) -> dict[str, torch.Tensor]:
+    """Map official Wan2.1/Wan2.2 VAE or decoder-only checkpoint keys to ``StreamingCausalVAEDecoder``."""
+    out: dict[str, torch.Tensor] = {}
+    blocks_per_stage = config.num_res_blocks + 1
+    num_stages = len(config.dim_mult)
+    has_decoder_prefix = any(
+        rk.startswith(("decoder.", "model.decoder.")) for rk in raw_state
+    )
+
+    for raw_k, tensor in raw_state.items():
+        k = raw_k[len("model.") :] if raw_k.startswith("model.") else raw_k
+        if k.startswith("encoder."):
+            continue
+        if has_decoder_prefix and k.startswith("conv1."):
+            continue  # Skip full-VAE 1x1x1 encoder quant_conv; preserve decoder-only conv1.
+        if k.startswith("conv2."):
+            out["post_quant_conv." + k[len("conv2.") :]] = tensor
+            continue
+        if k.startswith("post_quant_conv."):
+            out[k] = tensor
+            continue
+        if k.startswith("decoder."):
+            k = k[len("decoder.") :]
+
+        k = k.replace(".residual.6.", ".residual.5.")
+        if k.startswith("head.0."):
+            k = "head_norm." + k[len("head.0.") :]
+        elif k.startswith("head.2."):
+            k = "head_conv." + k[len("head.2.") :]
+        elif k.startswith("upsamples.") and ".upsamples." not in k and ".avg_shortcut." not in k:
+            parts = k.split(".")
+            flat_idx = int(parts[1])
+            stage_stride = blocks_per_stage + 1
+            stage = min(flat_idx // stage_stride, num_stages - 1)
+            local = flat_idx - stage * stage_stride
+            k = f"upsamples.{stage}.upsamples.{local}." + ".".join(parts[2:])
+        out[k] = tensor
     return out
 
 
@@ -115,3 +165,29 @@ def load_causal_wan_dit(
     model.to(device=device, dtype=dtype).eval()
     model.ensure_fp32_sensitive_params()
     return model
+
+
+def load_streaming_vae(
+    config: VAEConfig,
+    checkpoint_path: str | Path,
+    *,
+    device: torch.device | str = "cpu",
+    dtype: torch.dtype = torch.bfloat16,
+    strict: bool = True,
+) -> StreamingCausalVAEDecoder:
+    """Instantiate ``StreamingCausalVAEDecoder`` on ``meta`` device and load decoder weights."""
+    raw = load_raw_state_dict(checkpoint_path)
+    mapped = remap_vae_decoder_state_dict(raw, config)
+
+    with torch.device("meta"):
+        vae = StreamingCausalVAEDecoder(config)
+
+    missing, unexpected = vae.load_state_dict(mapped, strict=False, assign=True)
+    if strict and (missing or unexpected):
+        raise RuntimeError(
+            f"VAE state dict mismatch loading {checkpoint_path}: "
+            f"missing={missing[:8]} ({len(missing)}), unexpected={unexpected[:8]} ({len(unexpected)})"
+        )
+
+    vae.to(device=device, dtype=dtype).eval()
+    return vae

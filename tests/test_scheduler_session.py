@@ -140,7 +140,10 @@ class TestSchedulerSessionAndGuardrails(unittest.TestCase):
         repo_root = Path(__file__).resolve().parent.parent
         pkg_root = repo_root / "nanolive"
         forbidden_imports = {"diffusers", "peft", "accelerate", "vllm", "sglang", "cv2"}
-        hot_path_files = {"wan_dit.py", "attention.py", "kv_cache.py", "kernels.py"}
+        hot_path_files = {
+            "wan_dit.py", "attention.py", "kv_cache.py", "kernels.py",
+            "linear.py", "stream_vae.py", "scheduler.py", "context.py",
+        }
         forbidden_sync_attrs = {"item", "tolist", "cpu", "numpy"}
 
         total_code_lines = 0
@@ -148,10 +151,21 @@ class TestSchedulerSessionAndGuardrails(unittest.TestCase):
             src = py_file.read_text(encoding="utf-8")
             tree = ast.parse(src, filename=str(py_file))
 
-            # Count non-blank, non-comment lines for LOC ceiling check.
-            for line in src.splitlines():
+            # Exclude docstrings, blanks, and comments per ENGINEERING.md Section 1.
+            doc_lines: set[int] = set()
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if (
+                        node.body
+                        and isinstance(node.body[0], ast.Expr)
+                        and isinstance(node.body[0].value, ast.Constant)
+                        and isinstance(node.body[0].value.value, str)
+                    ):
+                        for ln in range(node.body[0].lineno, (node.body[0].end_lineno or node.body[0].lineno) + 1):
+                            doc_lines.add(ln)
+            for idx, line in enumerate(src.splitlines(), 1):
                 stripped = line.strip()
-                if stripped and not stripped.startswith("#"):
+                if idx not in doc_lines and stripped and not stripped.startswith("#"):
                     total_code_lines += 1
 
             for node in ast.walk(tree):

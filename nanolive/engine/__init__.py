@@ -1,9 +1,10 @@
 """Streaming engine primitives: KV cache, session, scheduler, runner, pipeline."""
 
+from .engine import StreamEngine
 from .kv_cache import CrossAttnCache, StaticRollingKVCache, StreamStatePool
 from .pipeline import DecodeHandle, SyncVAEPipeline
-from .runner import ExecutionRunner, StreamEngine
-from .scheduler import BaseScheduler, BlockCausalScheduler, flow_matching_step
+from .runner import CUDAGraphRunner, ExecutionRunner
+from .scheduler import BaseScheduler, BlockCausalScheduler, flow_matching_step, resolve_denoising_steps
 from .session import BufferedChunk, ControlQueue, PacingBuffer, StreamSession, StreamTelemetry
 
 __all__ = [
@@ -12,6 +13,7 @@ __all__ = [
     "BufferedChunk",
     "ControlQueue",
     "CrossAttnCache",
+    "CUDAGraphRunner",
     "DecodeHandle",
     "ExecutionRunner",
     "PacingBuffer",

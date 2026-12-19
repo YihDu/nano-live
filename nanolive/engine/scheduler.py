@@ -38,6 +38,20 @@ def flow_matching_step(
     return x_next.to(x_t.dtype)
 
 
+def resolve_denoising_steps(config: StreamConfig) -> tuple[float, ...]:
+    """Apply Wan/Self-Forcing flow-shift warping ``sigma' = s*sigma / (1 + (s-1)*sigma)``."""
+    steps = config.denoising_steps
+    if not config.warp_denoising_steps or config.flow_shift == 1.0:
+        return tuple(float(t) for t in steps)
+    s = float(config.flow_shift)
+    warped: list[float] = []
+    for t in steps:
+        sigma = float(t) / 1000.0
+        sigma_w = (s * sigma) / (1.0 + (s - 1.0) * sigma) if sigma > 0.0 else 0.0
+        warped.append(1000.0 * sigma_w)
+    return tuple(warped)
+
+
 class BaseScheduler(ABC):
     """Strategy interface shared by BlockCausalScheduler (M0) and RollingFIFOScheduler (M2)."""
 
@@ -93,7 +107,7 @@ class BlockCausalScheduler(BaseScheduler):
             x = noise.to(device=device, dtype=dtype)
 
         meta = runner.get_step_meta(batch_size=b, active_frames=chunk_frames)
-        steps = self.config.denoising_steps
+        steps = resolve_denoising_steps(self.config)
 
         # Phase A: K read-only denoising steps
         kv.prepare_denoise_meta(meta, chunk_frames)
