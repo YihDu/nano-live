@@ -85,7 +85,7 @@
 
   <!-- Row 3: Split VAE (2 GPUs) -->
   <text x="28" y="210" class="h2" font-size="12">Split VAE (2 GPUs)</text>
-  <text x="28" y="225" class="body" font-size="10.5">33.0 FPS (1.55× lossless)</text>
+  <text x="28" y="225" class="body" font-size="10.5">35.1 FPS (1.65×)</text>
   <rect x="180" y="192" width="92" height="20" rx="3" fill="#2563EB"/>
   <text x="226" y="206" text-anchor="middle" class="barW" font-size="9.5">GPU0 DiT 0</text>
   <rect x="274" y="192" width="92" height="20" rx="3" fill="#2563EB"/>
@@ -106,7 +106,7 @@
 
   <!-- Row 4: Tiny VAE -->
   <text x="28" y="266" class="h2" font-size="12">Tiny VAE (1 GPU)</text>
-  <text x="28" y="281" class="body" font-size="10.5">58.8 FPS (2.75×)</text>
+  <text x="28" y="281" class="body" font-size="10.5">64.8 FPS (3.03× w/ FP8)</text>
   <rect x="180" y="254" width="52" height="26" rx="4" fill="#2563EB"/>
   <text x="206" y="271" text-anchor="middle" class="barW" font-size="10">0</text>
   <rect x="233" y="254" width="9" height="26" rx="2" fill="#93C5FD"/>

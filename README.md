@@ -3,10 +3,11 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/YihDu/nano-live/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/YihDu/nano-live/ci.yml?style=flat-square&label=CI&color=2563eb" /></a>
   <a href="https://www.python.org/"><img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-334155?style=flat-square&logo=python&logoColor=white" /></a>
   <a href="https://pytorch.org/"><img alt="PyTorch" src="https://img.shields.io/badge/PyTorch-2.5%2B-334155?style=flat-square&logo=pytorch&logoColor=white" /></a>
   <a href="https://triton-lang.org/"><img alt="Triton" src="https://img.shields.io/badge/Triton-3.0%2B-2563eb?style=flat-square" /></a>
-  <a href="#benchmark"><img alt="H20Z Benchmark" src="https://img.shields.io/badge/H20Z-58.8_FPS_%40_480p-2563eb?style=flat-square" /></a>
+  <a href="#benchmark"><img alt="H20Z Benchmark" src="https://img.shields.io/badge/H20Z-64.8_FPS_480p_%7C_25.6_FPS_720p-2563eb?style=flat-square" /></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" /></a>
 </p>
 
@@ -22,9 +23,9 @@
 
 ## Key Features
 
-- **Readable codebase**: ~2,966 lines of core code (`<= 300` LOC per file) covering causal DiT, streaming 3D VAE, Tiny VAE, and direct weight loading.
+- **Readable codebase**: ~2,990 lines of core code (`<= 300` LOC per file) covering causal DiT, streaming 3D VAE, Tiny VAE, and direct weight loading.
 - **Constant-memory streaming KV cache**: Pre-allocated rolling KV cache (`Sink + Ring + Active`) with Triton scatter writes and in-place `O(1)` temporal RoPE rewind (`0.00 MiB` memory drift over 1,200 frames).
-- **Low-latency GPU execution**: Dual CUDA Graphs (denoise pass + KV write pass) with zero host syncs inside the hot loop, plus a 2-kernel Triton dynamic FP8 linear layer.
+- **Low-latency GPU execution**: Dual CUDA Graphs (denoise pass + KV write pass) with zero host syncs inside the hot loop, a 2-kernel Triton dynamic FP8 linear layer, and `TP=2/4` Tensor Parallelism (with exact distributed full-dim Wan QK-RMSNorm).
 - **Overlapped & split VAE decoding**: Run VAE on a second CUDA stream (1 GPU), offload it to a second GPU over P2P / POSIX shared memory, or swap in a lightweight streaming decoder (`TAEW22`).
 - **Interactive controls**: Mid-stream prompt switching (cross-attention KV refresh while keeping sink frames), camera/action conditioning hooks, session forking, and MP4 / WebSocket serving examples.
 
@@ -97,7 +98,8 @@ with engine:
 # Stream to MP4 with a mid-stream prompt switch (add --mock-cpu to test without a GPU)
 python examples/stream_mp4.py --mock-cpu --num-chunks 4 --switch-chunk 2
 
-# Start an interactive WebSocket server (binary JPEG frames + live JSON prompt/action push)
+# Start an interactive WebSocket server (raw RGB frames + live JSON prompt/action push)
+# Open examples/ws_client.html in a browser to view the stream and switch prompts live
 python examples/ws_server.py --mock-cpu --port 8765
 ```
 
@@ -117,20 +119,34 @@ See [DESIGN.md](./DESIGN.md) for module contracts and [ENGINEERING.md](./ENGINEE
 
 | Model & Resolution | Configuration | Throughput | First Frame | Prompt Switch | GPU 0 Memory | PSNR |
 |---|---|---:|---:|---:|---:|---:|
-| **Wan2.2-5B (480p)** | Eager baseline | 21.4 FPS | 544 ms | 672 ms | 17.6 GB | Ref |
-| | + CUDA Graph | 21.9 FPS | 531 ms | 652 ms | 17.6 GB | 99.0 dB |
-| | + Triton FP8 | 22.7 FPS | 513 ms | 654 ms | 13.0 GB | 43.4 dB |
-| | + Split VAE (2 GPUs) | **33.0 FPS (1.55×)** | 528 ms | 652 ms | **11.9 GB** | **99.0 dB** |
-| | + Tiny VAE (`taew2_2`) | **58.8 FPS (2.75×)** | **171 ms** | **302 ms** | 12.7 GB | 26.9 dB |
-| **Wan2.2-5B (720p)** | Eager baseline | 9.5 FPS | 1228 ms | 1516 ms | 25.6 GB | Ref |
-| | + Triton FP8 | 9.9 FPS | 1173 ms | 1429 ms | 21.1 GB | 44.5 dB |
-| | + Split VAE (2 GPUs) | **14.9 FPS (1.57×)** | 1197 ms | 1474 ms | **14.4 GB** | **99.0 dB** |
-| | + Tiny VAE (`taew2_2`) | **23.3 FPS (2.45×)** | **431 ms** | **713 ms** | 15.9 GB | 27.4 dB |
-| **Wan2.1-1.3B (480p)** | Eager baseline | 14.0 FPS | 828 ms | 1098 ms | 11.6 GB | Ref |
-| | + Triton FP8 | 14.8 FPS | 798 ms | 1083 ms | 10.4 GB | 44.1 dB |
-| | + Split VAE (2 GPUs) | **20.8 FPS (1.48×)** | **712 ms** | **983 ms** | **7.0 GB** | **99.0 dB** |
+| **Wan2.2-5B (480p)** | Eager baseline | 21.4 FPS | 542 ms | 674 ms | 17.6 GB | Ref |
+| | + CUDA Graph | 22.0 FPS | 527 ms | 653 ms | 17.6 GB | 99.0 dB |
+| | + Triton FP8 | 22.9 FPS | 509 ms | 649 ms | 13.0 GB | 43.9 dB |
+| | + Split VAE (2 GPUs) | **35.0 FPS (1.64×)** | 490 ms | 667 ms | 11.8 GB | **99.0 dB** |
+| | + FP8 + Split VAE (2 GPUs) | **35.1 FPS (1.65×)** | 473 ms | 658 ms | **7.2 GB** | 43.8 dB |
+| | + Tiny VAE (`taew2_2`) | 59.2 FPS (2.76×) | 170 ms | **294 ms** | 12.6 GB | 27.8 dB |
+| | **+ FP8 + Tiny VAE (1 GPU)** | **64.8 FPS (3.03×)** | **157 ms** | 312 ms | **8.1 GB** | 27.6 dB |
+| **Wan2.2-5B (720p)** | Eager baseline | 9.6 FPS | 1215 ms | 1500 ms | 25.6 GB | Ref |
+| | + Triton FP8 | 9.9 FPS | 1160 ms | 1414 ms | 21.1 GB | 43.3 dB |
+| | + Split VAE (2 GPUs) | **16.0 FPS (1.68×)** | 1189 ms | 1723 ms | 14.2 GB | **99.0 dB** |
+| | + FP8 + Split VAE (2 GPUs) | **16.1 FPS (1.68×)** | 1158 ms | 1413 ms | **9.7 GB** | 43.4 dB |
+| | + Tiny VAE (`taew2_2`) | 23.4 FPS (2.45×) | **426 ms** | 708 ms | 15.9 GB | 27.5 dB |
+| | **+ FP8 + Tiny VAE (1 GPU)** | **25.6 FPS (2.68×)** | 681 ms | **649 ms** | **11.4 GB** | 27.5 dB |
+| **Wan2.1-1.3B (480p)** | Eager baseline | 14.2 FPS | 824 ms | 1112 ms | 11.6 GB | Ref |
+| | + Triton FP8 | 14.8 FPS | 798 ms | 1067 ms | 10.4 GB | 42.8 dB |
+| | + Split VAE (2 GPUs) | 21.4 FPS (1.50×) | **710 ms** | **979 ms** | 6.9 GB | **99.0 dB** |
+| | **+ FP8 + Split VAE (2 GPUs)** | **22.1 FPS (1.55×)** | 799 ms | 1064 ms | **5.6 GB** | 40.2 dB |
 
 ![Benchmarks](./assets/h20z_benchmarks.svg)
+
+### Tensor Parallelism & Multi-Stream Scaling (NVIDIA H20Z)
+
+| Experiment | Setup | Throughput | Rank-0 Memory | Takeaway |
+|---|---|---:|---:|---|
+| **TP=2 + Split VAE** | Wan2.2-5B 720p, 3D VAE (3 GPUs) | 16.4 FPS | **5.1 GB** (FP8) | Hits 3D VAE floor (~730 ms); cuts per-GPU VRAM 5× |
+| **TP=4 (NVLink)** | Wan2.2-5B 720p, Tiny VAE (4 GPUs) | 25.1 FPS | **4.3 GB** (FP8) | 750 all-reduces/chunk offset GEMM split; best for VRAM sharding |
+| **Batch Scaling (`B=2`)** | Wan2.2-5B 480p, FP8 + Tiny (1 GPU) | **33.8 × 2 = 67.5 FPS** | 10.9 GB | 2 concurrent >30 FPS streams on 1 GPU |
+| **Batch Scaling (`B=8`)** | Wan2.2-5B 480p, FP8 + Tiny (1 GPU) | 8.9 × 8 = 71.5 FPS | 28.8 GB | Compute-bound at `B=1` (+11% total gain across 8× batch) |
 
 Reproduce locally:
 
@@ -179,7 +195,7 @@ nanolive/
 ## Testing
 
 ```bash
-# Runs 29 CPU unit/parity/SHM-leak/static-guardrail tests (+ 4 CUDA tests when a GPU is available)
+# Runs 31 CPU unit/parity/TP/SHM-leak/static-guardrail tests (+ 5 CUDA tests when a GPU is available)
 python -m unittest discover -s tests -v
 ```
 

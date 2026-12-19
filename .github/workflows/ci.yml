@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  cpu-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install CPU PyTorch and package
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install --no-deps -e .
+          pip install safetensors aiohttp numpy
+      - name: Run Tier-1 unit, parity, SHM-leak, and static guardrail tests
+        run: python -m unittest discover -s tests -v
+      - name: Verify CPU dry-run benchmark ladder
+        run: python bench.py --dry-run-cpu

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>nano-live WebSocket Client</title>
+<style>
+  body { font-family: ui-sans-serif, system-ui, sans-serif; max-width: 880px; margin: 24px auto; padding: 0 16px; color: #0f172a; }
+  .row { display: flex; gap: 8px; margin-bottom: 10px; }
+  input { flex: 1; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+  button { padding: 8px 14px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
+  button.secondary { background: #475569; }
+  canvas { width: 100%; background: #0f172a; border-radius: 8px; display: block; margin-top: 12px; }
+  #status { font-family: ui-monospace, monospace; font-size: 12px; color: #475569; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <h2>nano-live Realtime Stream</h2>
+  <div class="row">
+    <input id="url" value="ws://127.0.0.1:8765/v1/realtime_video/generate" />
+    <button id="start">Start</button>
+    <button id="stop" class="secondary">Stop</button>
+  </div>
+  <div class="row">
+    <input id="prompt" value="A rainy neon street at night, reflections on wet asphalt" />
+    <button id="send">Switch Prompt</button>
+  </div>
+  <div id="status">Idle</div>
+  <canvas id="cv" width="480" height="270"></canvas>
+<script>
+let ws = null, meta = null, frameCount = 0, t0 = 0;
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const status = document.getElementById("status");
+
+function drawFrames(buf, m) {
+  const bytes = new Uint8Array(buf);
+  const { frames, height, width } = m;
+  if (cv.width !== width || cv.height !== height) { cv.width = width; cv.height = height; }
+  const img = ctx.createImageData(width, height);
+  const frameBytes = height * width * 3;
+  let f = 0;
+  function step() {
+    if (f >= frames) return;
+    const off = f * frameBytes;
+    for (let i = 0, j = 0; i < frameBytes; i += 3, j += 4) {
+      img.data[j] = bytes[off + i];
+      img.data[j + 1] = bytes[off + i + 1];
+      img.data[j + 2] = bytes[off + i + 2];
+      img.data[j + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    f++; frameCount++;
+    const fps = (frameCount / Math.max((performance.now() - t0) / 1000, 1e-3)).toFixed(1);
+    status.textContent = `chunk=${m.chunk_index} event=${m.event_id} frames=${frameCount} avg_fps=${fps}`;
+    if (f < frames) requestAnimationFrame(step);
+  }
+  step();
+}
+
+document.getElementById("start").onclick = () => {
+  if (ws) ws.close();
+  frameCount = 0; t0 = performance.now();
+  ws = new WebSocket(document.getElementById("url").value);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => {
+    status.textContent = "Connected";
+    ws.send(JSON.stringify({ type: "init", prompt: document.getElementById("prompt").value, seed: 42 }));
+  };
+  ws.onmessage = (ev) => {
+    if (typeof ev.data === "string") {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "chunk") meta = msg;
+      else status.textContent = JSON.stringify(msg);
+    } else if (meta) {
+      drawFrames(ev.data, meta);
+    }
+  };
+  ws.onclose = () => { status.textContent += " (closed)"; };
+};
+document.getElementById("send").onclick = () => {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "control", prompt: document.getElementById("prompt").value }));
+};
+document.getElementById("stop").onclick = () => {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "stop" }));
+};
+</script>
+</body>
+</html>

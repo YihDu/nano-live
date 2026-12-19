@@ -27,5 +27,5 @@
 
   <!-- Tagline -->
   <text x="440" y="106" text-anchor="middle" class="sub" font-size="14.5">Minimal Real-Time Streaming Video Inference Engine in PyTorch &amp; Triton</text>
-  <text x="440" y="126" text-anchor="middle" class="mono" font-size="11.5">~3k LOC  ·  Wan2.1-1.3B &amp; Wan2.2-5B  ·  CUDA Graphs  ·  Triton FP8  ·  Split Stream-VAE</text>
+  <text x="440" y="126" text-anchor="middle" class="mono" font-size="11.5">~3k LOC  ·  Wan2.1 &amp; Wan2.2  ·  CUDA Graphs  ·  Triton FP8  ·  TP=2/4  ·  Split Stream-VAE</text>
 </svg>

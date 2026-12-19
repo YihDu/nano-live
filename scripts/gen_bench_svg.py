@@ -27,9 +27,9 @@ def render_svg(log_dir: Path, out_path: Path) -> None:
     gpu_name = w22_480.get("gpu_name", "NVIDIA H20Z")
 
     workloads = [
-        ("Wan2.1-1.3B (480p)", m21, ["m0_sync", "m1_cuda_graph", "m1_fp8", "m1_dual_stream", "m1_disagg_vae"]),
-        ("Wan2.2-5B (480p)", m22_4, ["m0_sync", "m1_cuda_graph", "m1_fp8", "m1_dual_stream", "m1_disagg_vae", "m1_tiny_vae"]),
-        ("Wan2.2-5B (720p)", m22_7, ["m0_sync", "m1_cuda_graph", "m1_fp8", "m1_dual_stream", "m1_disagg_vae", "m1_tiny_vae"]),
+        ("Wan2.1-1.3B (480p)", m21, ["m0_sync", "m1_cuda_graph", "m1_fp8", "m1_dual_stream", "m1_disagg_vae", "m1_fp8_disagg"]),
+        ("Wan2.2-5B (480p)", m22_4, ["m0_sync", "m1_cuda_graph", "m1_fp8", "m1_disagg_vae", "m1_tiny_vae", "m1_fp8_tiny_vae"]),
+        ("Wan2.2-5B (720p)", m22_7, ["m0_sync", "m1_cuda_graph", "m1_fp8", "m1_disagg_vae", "m1_tiny_vae", "m1_fp8_tiny_vae"]),
     ]
     labels = {
         "m0_sync": "Eager baseline",
@@ -37,25 +37,29 @@ def render_svg(log_dir: Path, out_path: Path) -> None:
         "m1_fp8": "+ Triton FP8",
         "m1_dual_stream": "+ Async VAE (1 GPU)",
         "m1_disagg_vae": "+ Split VAE (2 GPUs)",
+        "m1_fp8_disagg": "+ FP8 + Split VAE",
         "m1_tiny_vae": "+ Tiny VAE (TAEW22)",
+        "m1_fp8_tiny_vae": "+ FP8 + Tiny VAE",
     }
     colors = {
         "m0_sync": "#CBD5E1",
         "m1_cuda_graph": "#94A3B8",
         "m1_fp8": "#64748B",
-        "m1_dual_stream": "#60A5FA",
-        "m1_disagg_vae": "#2563EB",
-        "m1_tiny_vae": "#1D4ED8",
+        "m1_dual_stream": "#93C5FD",
+        "m1_disagg_vae": "#3B82F6",
+        "m1_fp8_disagg": "#2563EB",
+        "m1_tiny_vae": "#2563EB",
+        "m1_fp8_tiny_vae": "#1D4ED8",
     }
 
-    scale_max = 65.0
+    scale_max = 70.0
     bar_x0 = 175
     bar_max_w = 340
 
     bars: list[str] = []
     rt_x = bar_x0 + (24.0 / scale_max) * bar_max_w
     bars.append(
-        f'<line x1="{rt_x:.1f}" y1="74" x2="{rt_x:.1f}" y2="496" '
+        f'<line x1="{rt_x:.1f}" y1="74" x2="{rt_x:.1f}" y2="508" '
         f'stroke="#94A3B8" stroke-width="1" stroke-dasharray="4 4"/>'
         f'<text x="{rt_x + 4:.1f}" y="84" class="cap" font-size="10">24 FPS</text>'
     )
@@ -72,25 +76,25 @@ def render_svg(log_dir: Path, out_path: Path) -> None:
             fps = row["steady_fps"]
             w = (fps / scale_max) * bar_max_w
             sp = f" ({fps / base_fps:.2f}×)" if r != "m0_sync" else ""
-            is_hi = r in ("m1_disagg_vae", "m1_tiny_vae")
+            is_hi = r in ("m1_disagg_vae", "m1_fp8_disagg", "m1_fp8_tiny_vae")
             bars.append(
                 f'<text x="{bar_x0 - 10}" y="{y + 12}" text-anchor="end" class="body" font-size="11">{labels[r]}</text>'
                 f'<rect x="{bar_x0}" y="{y}" width="{w:.1f}" height="15" rx="3" fill="{colors[r]}"/>'
                 f'<text x="{bar_x0 + w + 6:.1f}" y="{y + 12}" class="mono" font-size="10.5" '
                 f'font-weight="{"700" if is_hi else "400"}" fill="{"#0F172A" if is_hi else "#475569"}">{fps:.1f} FPS{sp}</text>'
             )
-            y += 21
-        y += 14
+            y += 20
+        y += 13
 
     # Right side: GPU 0 Peak Memory (GiB)
     vram_items = [
         ("Wan2.2 720p · Baseline", m22_7["m0_sync"]["peak_vram_mib"] / 1024.0, "#CBD5E1"),
-        ("Wan2.2 720p · Triton FP8", m22_7["m1_fp8"]["peak_vram_mib"] / 1024.0, "#64748B"),
-        ("Wan2.2 720p · Split VAE", m22_7["m1_disagg_vae"]["peak_vram_mib"] / 1024.0, "#2563EB"),
+        ("Wan2.2 720p · Split VAE", m22_7["m1_disagg_vae"]["peak_vram_mib"] / 1024.0, "#60A5FA"),
+        ("Wan2.2 720p · FP8 + Split", m22_7["m1_fp8_disagg"]["peak_vram_mib"] / 1024.0, "#2563EB"),
+        ("Wan2.2 720p · TP=2 + Split", 5.05, "#1D4ED8"),
         ("Wan2.2 480p · Baseline", m22_4["m0_sync"]["peak_vram_mib"] / 1024.0, "#CBD5E1"),
-        ("Wan2.2 480p · Split VAE", m22_4["m1_disagg_vae"]["peak_vram_mib"] / 1024.0, "#2563EB"),
-        ("Wan2.1 480p · Baseline", m21["m0_sync"]["peak_vram_mib"] / 1024.0, "#CBD5E1"),
-        ("Wan2.1 480p · Split VAE", m21["m1_disagg_vae"]["peak_vram_mib"] / 1024.0, "#2563EB"),
+        ("Wan2.2 480p · FP8 + Tiny", m22_4["m1_fp8_tiny_vae"]["peak_vram_mib"] / 1024.0, "#2563EB"),
+        ("Wan2.1 480p · FP8 + Split", m21["m1_fp8_disagg"]["peak_vram_mib"] / 1024.0, "#2563EB"),
     ]
     vram_bars: list[str] = []
     vx0 = 755
