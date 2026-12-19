@@ -10,6 +10,7 @@ import torch
 
 from nanolive.config import VAEConfig, WanConfig
 from nanolive.models.stream_vae import StreamingCausalVAEDecoder
+from nanolive.models.tiny_vae import TinyStreamingVAEDecoder
 from nanolive.models.wan_dit import CausalWanDiT
 
 _KNOWN_PREFIXES = ("module.", "model.", "diffusion_model.", "generator.", "backbone.")
@@ -189,5 +190,33 @@ def load_streaming_vae(
             f"missing={missing[:8]} ({len(missing)}), unexpected={unexpected[:8]} ({len(unexpected)})"
         )
 
+    vae.to(device=device, dtype=dtype).eval()
+    return vae
+
+
+def load_tiny_vae(
+    config: VAEConfig,
+    checkpoint_path: str | Path,
+    *,
+    device: torch.device | str = "cpu",
+    dtype: torch.dtype = torch.bfloat16,
+    strict: bool = True,
+    decoder_channels: tuple[int, int, int] = (256, 128, 64),
+) -> TinyStreamingVAEDecoder:
+    """Load public ``madebyollin/taehv`` (``taew2_1`` / ``taew2_2``) decoder weights."""
+    raw = load_raw_state_dict(checkpoint_path)
+    dec_sd = {k: v for k, v in raw.items() if k.startswith("decoder.")}
+    if not dec_sd:
+        raise RuntimeError(f"No decoder.* keys found in tiny VAE checkpoint {checkpoint_path}")
+
+    with torch.device("meta"):
+        vae = TinyStreamingVAEDecoder(config, decoder_channels=decoder_channels)
+
+    missing, unexpected = vae.load_state_dict(dec_sd, strict=False, assign=True)
+    if strict and (missing or unexpected):
+        raise RuntimeError(
+            f"Tiny VAE state dict mismatch loading {checkpoint_path}: "
+            f"missing={missing[:8]} ({len(missing)}), unexpected={unexpected[:8]} ({len(unexpected)})"
+        )
     vae.to(device=device, dtype=dtype).eval()
     return vae

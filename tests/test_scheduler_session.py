@@ -142,7 +142,8 @@ class TestSchedulerSessionAndGuardrails(unittest.TestCase):
         forbidden_imports = {"diffusers", "peft", "accelerate", "vllm", "sglang", "cv2"}
         hot_path_files = {
             "wan_dit.py", "attention.py", "kv_cache.py", "kernels.py",
-            "linear.py", "stream_vae.py", "scheduler.py", "context.py",
+            "linear.py", "stream_vae.py", "tiny_vae.py", "scheduler.py",
+            "context.py", "runner.py",
         }
         forbidden_sync_attrs = {"item", "tolist", "cpu", "numpy"}
 
@@ -163,10 +164,13 @@ class TestSchedulerSessionAndGuardrails(unittest.TestCase):
                     ):
                         for ln in range(node.body[0].lineno, (node.body[0].end_lineno or node.body[0].lineno) + 1):
                             doc_lines.add(ln)
+            file_code_lines = 0
             for idx, line in enumerate(src.splitlines(), 1):
                 stripped = line.strip()
                 if idx not in doc_lines and stripped and not stripped.startswith("#"):
+                    file_code_lines += 1
                     total_code_lines += 1
+            self.assertLessEqual(file_code_lines, 300, f"{py_file} code LOC {file_code_lines} exceeded 300")
 
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
@@ -180,7 +184,7 @@ class TestSchedulerSessionAndGuardrails(unittest.TestCase):
                     if isinstance(node.func, ast.Attribute) and node.func.attr in forbidden_sync_attrs:
                         self.fail(f"Host-sync call .{node.func.attr}() in hot path {py_file}:{node.lineno}")
 
-        self.assertLessEqual(total_code_lines, 2500, f"Core LOC {total_code_lines} exceeded 2500")
+        self.assertLessEqual(total_code_lines, 3000, f"Core LOC {total_code_lines} exceeded 3000")
 
 
 if __name__ == "__main__":

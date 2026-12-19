@@ -223,6 +223,7 @@ class EngineConfig:
     scheduler: str = "block_causal"
     vae_backend: str = "causal3d"       # "causal3d" | "tiny"
     vae_pipeline: str = "sync"          # "sync" | "dual_stream" | "disaggregated"
+    pin_d2h: bool = False
     use_cuda_graph: bool = False
     model_path: str | None = None
     vae_path: str | None = None

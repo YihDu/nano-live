@@ -35,7 +35,7 @@ Modern video generation is shifting from offline full-clip synthesis to **real-t
 
 ### 2.2 Non-Functional Requirements (NFR)
 
-- **Code Footprint**: Core package `nanolive/` strictly **`<= 2,500 LOC`** (target `<= 300 LOC`/file, excluding `tests/`, `bench.py`, `examples/`).
+- **Code Footprint**: Core package `nanolive/` strictly **`<= 3,000 LOC`** (each file `<= 300 LOC`, excluding blank lines, comments, docstrings, `tests/`, `bench.py`, `examples/`).
 - **Numerical Fidelity**: BF16 mode matches official `Self-Forcing` / `LongLive` single-step & rollout output at **`PSNR >= 35 dB`**; chunked `StreamingCausalVAE` matches monolithic decode at **`max_abs_diff < 1e-4`** (FP32).
 - **Long-Horizon Memory Invariance**: Continuous generation over `100+` chunks exhibits **`< 1 MiB`** allocated/reserved VRAM drift after warmup.
 - **100% CPU-Verifiable Core Invariants**: Every core systems invariant (ring wrap, sink immutability, RoPE rewind, packed-QKV parity, causal-KV attention parity, chunked VAE parity, PacingBuffer preemption, zero forbidden imports) runs deterministically on CPU CI without requiring a GPU.

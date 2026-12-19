@@ -7,16 +7,25 @@ from typing import Callable, Iterator
 import uuid
 
 import torch
+import torch.nn as nn
 
 from nanolive.config import EngineConfig, StreamConfig
 from nanolive.engine.kv_cache import CrossAttnCache, StaticRollingKVCache, StreamStatePool
-from nanolive.engine.pipeline import SyncVAEPipeline
+from nanolive.engine.pipeline import (
+    BaseVAEPipeline,
+    DecodeHandle,
+    DisaggregatedVAEPipeline,
+    DualStreamVAEPipeline,
+    StreamingVAEProtocol,
+    SyncVAEPipeline,
+)
 from nanolive.engine.runner import CUDAGraphRunner, ExecutionRunner
 from nanolive.engine.scheduler import BlockCausalScheduler
 from nanolive.engine.session import BufferedChunk, StreamSession
 from nanolive.layers.linear import apply_fp8_quantization
-from nanolive.models.loader import load_causal_wan_dit, load_streaming_vae
+from nanolive.models.loader import load_causal_wan_dit, load_streaming_vae, load_tiny_vae
 from nanolive.models.stream_vae import StreamingCausalVAEDecoder, VAEStreamState
+from nanolive.models.tiny_vae import TinyStreamingVAEDecoder
 from nanolive.models.wan_dit import CausalWanDiT
 
 
@@ -34,7 +43,7 @@ class StreamEngine:
         self,
         config: EngineConfig,
         dit: CausalWanDiT | None = None,
-        vae: StreamingCausalVAEDecoder | None = None,
+        vae: nn.Module | None = None,
         prompt_encoder: Callable[[str], torch.Tensor] | None = None,
     ) -> None:
         self.config = config
@@ -60,18 +69,55 @@ class StreamEngine:
             raise ValueError(f"Unsupported quant={config.quant!r}, expected 'none' or 'fp8'")
 
         if vae is not None:
-            self.vae = vae.to(device=self.vae_device, dtype=self.dtype).eval()
-        elif config.vae_path is not None:
-            self.vae = load_streaming_vae(
-                config.vae, config.vae_path, device=self.vae_device, dtype=self.dtype
-            )
+            self.vae: StreamingVAEProtocol = vae.to(device=self.vae_device, dtype=self.dtype).eval()  # type: ignore[assignment]
+        elif config.vae_backend == "tiny":
+            if config.vae_path is not None:
+                self.vae = load_tiny_vae(
+                    config.vae, config.vae_path, device=self.vae_device, dtype=self.dtype
+                )
+            else:
+                self.vae = TinyStreamingVAEDecoder(config.vae).to(
+                    device=self.vae_device, dtype=self.dtype
+                ).eval()
+        elif config.vae_backend == "causal3d":
+            if config.vae_path is not None:
+                self.vae = load_streaming_vae(
+                    config.vae, config.vae_path, device=self.vae_device, dtype=self.dtype
+                )
+            else:
+                self.vae = StreamingCausalVAEDecoder(config.vae).to(
+                    device=self.vae_device, dtype=self.dtype
+                ).eval()
         else:
-            self.vae = StreamingCausalVAEDecoder(config.vae).to(
-                device=self.vae_device, dtype=self.dtype
-            ).eval()
+            raise ValueError(f"Unsupported vae_backend={config.vae_backend!r}")
 
-        self.vae_pipeline = SyncVAEPipeline(self.vae, vae_device=self.vae_device)
+        self.vae_pipeline: BaseVAEPipeline = self._build_vae_pipeline(config.vae_pipeline)
         self._runners: dict[tuple[int, int], ExecutionRunner] = {}
+
+    def _build_vae_pipeline(self, mode: str) -> BaseVAEPipeline:
+        if mode == "sync":
+            return SyncVAEPipeline(self.vae, vae_device=self.vae_device)
+        if mode == "dual_stream":
+            if self.vae_device != self.device:
+                raise ValueError(
+                    f"vae_pipeline='dual_stream' requires vae_device == device "
+                    f"(got {self.vae_device} vs {self.device}); use 'disaggregated' for 2-GPU."
+                )
+            return DualStreamVAEPipeline(
+                self.vae, vae_device=self.vae_device, pin_d2h=self.config.pin_d2h
+            )
+        if mode == "disaggregated":
+            return DisaggregatedVAEPipeline(self.vae, vae_device=self.vae_device)
+        raise ValueError(f"Unsupported vae_pipeline={mode!r}, expected sync|dual_stream|disaggregated")
+
+    def close(self) -> None:
+        self.vae_pipeline.close()
+
+    def __enter__(self) -> StreamEngine:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
 
     def _get_runner(self, latent_hw: tuple[int, int]) -> ExecutionRunner:
         runner = self._runners.get(latent_hw)
@@ -169,40 +215,69 @@ class StreamEngine:
             new_ctx = self._encode_prompt(event.prompt, event.context_embeds, batch_size=batch_size)
             scheduler.recache_for_prompt(session, runner, new_ctx)
 
-    def step_session(
-        self,
-        session: StreamSession,
-        noise: torch.Tensor | None = None,
-    ) -> BufferedChunk:
-        """Execute one full streaming chunk tick: Control -> DiT -> VAE -> KV Commit."""
+    def _submit_chunk(
+        self, session: StreamSession, noise: torch.Tensor | None = None
+    ) -> tuple[DecodeHandle, int, int, float, float | None]:
         t0 = time.perf_counter()
         latent_hw = session.config.latent_spatial_hw(self.config.vae)
         runner = self._get_runner(latent_hw)
         scheduler = BlockCausalScheduler(session.config)
-
         self._apply_pending_control(session, scheduler, runner)
         chunk_idx = session.chunk_index
+        evt_id = session.active_event_id
+        action_ts = session._pending_action_ts
+        session._pending_action_ts = None
 
         clean_latent = scheduler.step_chunk(session, runner, noise=noise)
         handle = self.vae_pipeline.submit(clean_latent, session.vae_state)
         scheduler.commit_clean_chunk(session, runner, clean_latent)
+        return handle, chunk_idx, evt_id, t0, action_ts
 
+    def _finalize_chunk(
+        self,
+        session: StreamSession,
+        pending: tuple[DecodeHandle, int, int, float, float | None],
+    ) -> BufferedChunk:
+        handle, chunk_idx, evt_id, t0, action_ts = pending
         rgb_chunk = self.vae_pipeline.collect(handle)
         now = time.perf_counter()
         chunk = BufferedChunk(
             frames=rgb_chunk,
             chunk_index=chunk_idx,
-            control_event_id=session.active_event_id,
+            control_event_id=evt_id,
             produced_at_s=now,
-            action_timestamp_s=session._pending_action_ts,
+            action_timestamp_s=action_ts,
         )
-        session._pending_action_ts = None
         session.pacing_buffer.push(chunk)
         emitted = session.pacing_buffer.pop()
         assert emitted is not None
         session.telemetry.record_chunk(emitted, latency_ms=(now - t0) * 1000.0, emit_time_s=now)
         return emitted
 
+    def step_session(
+        self, session: StreamSession, noise: torch.Tensor | None = None
+    ) -> BufferedChunk:
+        """Execute one synchronous streaming chunk tick."""
+        return self._finalize_chunk(session, self._submit_chunk(session, noise=noise))
+
     def stream(self, session: StreamSession, num_chunks: int) -> Iterator[BufferedChunk]:
-        for _ in range(num_chunks):
-            yield self.step_session(session)
+        """Yield ``num_chunks`` RGB chunks with 1-chunk DiT||VAE software pipelining."""
+        if num_chunks <= 0:
+            return
+        use_overlap = not isinstance(self.vae_pipeline, SyncVAEPipeline)
+        if not use_overlap:
+            for _ in range(num_chunks):
+                yield self.step_session(session)
+            return
+
+        pending = self._submit_chunk(session)
+        for _ in range(1, num_chunks):
+            # If an interactive control arrived, flush in-flight chunk first to honor preemption.
+            if len(session.control_queue) > 0:
+                yield self._finalize_chunk(session, pending)
+                pending = self._submit_chunk(session)
+                continue
+            next_pending = self._submit_chunk(session)
+            yield self._finalize_chunk(session, pending)
+            pending = next_pending
+        yield self._finalize_chunk(session, pending)

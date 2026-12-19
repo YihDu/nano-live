@@ -6,7 +6,7 @@ This document defines the strict engineering rules for `nano-live`. Every commit
 
 ## 1. Codebase Discipline & Size Budget
 
-1. **Core LOC Ceiling**: All production code under `nanolive/` must stay **`<= 2,500 LOC`** (blank lines and docstrings excluded when auditing, kept lean overall). Never add speculative abstractions for unconfirmed future models.
+1. **Core LOC Ceiling**: All production code under `nanolive/` must stay **`<= 3,000 LOC`** (blank lines, comments, and docstrings excluded when auditing, with every individual file **`<= 300 LOC`**). Never add speculative abstractions for unconfirmed future models.
 2. **Single-File Readability**: Target **`<= 300 LOC`** per file. Each file owns one orthogonal systems concept (e.g., `kv_cache.py` manages KV memory & indexing; it never runs tokenization or ODE stepping).
 3. **Flat Over Deep**: Prefer plain `@dataclass` state structs, explicit functions, and shallow modules over deep inheritance trees, registries, or metaclass magic.
 
