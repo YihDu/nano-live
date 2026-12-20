@@ -12,6 +12,7 @@
 </p>
 
 <p align="center">
+  <a href="#demo">Demo</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#architecture">Architecture</a> ·
@@ -28,6 +29,18 @@
 - **Low-latency GPU execution**: Dual CUDA Graphs (denoise pass + KV write pass) with zero host syncs inside the hot loop, a 2-kernel Triton dynamic FP8 linear layer, and `TP=2/4` Tensor Parallelism (with exact distributed full-dim Wan QK-RMSNorm).
 - **Overlapped & split VAE decoding**: Run VAE on a second CUDA stream (1 GPU), offload it to a second GPU over P2P / POSIX shared memory, or swap in a lightweight streaming decoder (`TAEW22`).
 - **Interactive controls**: Mid-stream prompt switching (cross-attention KV refresh while keeping sink frames), camera/action conditioning hooks, session forking, and MP4 / WebSocket serving examples.
+
+## Demo
+
+End-to-end 4-step block-causal streaming rollout generated directly by `nano-live` with official [`LongLive-1.3B`](https://huggingface.co/Efficient-Large-Model/LongLive-1.3B) weights (`strict=True`, `480×832`, 8 chunks = 93 frames across KV ring wraps, `CUDA Graphs`):
+
+<p align="center">
+  <img src="./assets/demo_longlive.gif" alt="LongLive-1.3B 4-step streaming rollout" width="520" />
+</p>
+
+Visual parity across **BF16 3D VAE**, **2-Kernel Triton W8A8 FP8**, and **TAEW21 Tiny Streaming VAE** on the same 93-frame rollout:
+
+![LongLive-1.3B visual parity: BF16 vs Triton FP8 vs TAEW21](./assets/demo_longlive_quality.jpg)
 
 ## Installation
 
@@ -165,7 +178,7 @@ python bench.py --preset wan22_5b --height 480 --width 864 \
 
 | Component | Supported Checkpoints | Notes |
 |---|---|---|
-| **DiT** | `Wan2.1-T2V-1.3B`, `Wan2.2-TI2V-5B` | Direct `.safetensors` / `.pt` loading (`strict=True`), packed QKV |
+| **DiT** | `Wan2.1-T2V-1.3B`, `LongLive-1.3B`, `Wan2.2-TI2V-5B` | Direct `.safetensors` / `.pt` loading (`strict=True`), packed QKV |
 | **3D VAE** | `Wan2.1_VAE.pth` (16-ch), `Wan2.2_VAE.pth` (48-ch) | Stateful chunk-wise 3D causal decoding |
 | **Tiny VAE** | `taew2_1.pth`, `taew2_2.pth` (`madebyollin/taehv`) | Drop-in fast streaming decoder |
 | **Text Encoder** | UMT5-XXL (`transformers`) | Optional CPU-pinned prompt encoder |
